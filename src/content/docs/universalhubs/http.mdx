@@ -1,6 +1,6 @@
 ---
 title: HTTP
-description: Serve hubs as WebSockets on Shiny.Net.HttpServer, found over mDNS on the local network and reachable from the internet through tunnels.
+description: Serve hubs over HTTP on Shiny.Net.HttpServer - as WebSockets, or without them (Server-Sent Events down, POSTs up) - found over mDNS on the local network and reachable from the internet through tunnels.
 ---
 import NugetDownloads from '/src/components/NugetDownloads.astro';
 
@@ -15,6 +15,18 @@ found over **mDNS** on the local network, and can be reached from the internet t
 [tunnel](/httpserver/tunneling).
 
 Wi-Fi has more range and bandwidth than BLE, and no MTU.
+
+Where WebSockets can't go (a corporate proxy that strips the upgrade, a tunnel that won't pass it), the same hub is
+served [without WebSockets](#without-websockets): Server-Sent Events down and plain POSTs up, and clients can fall back to
+it automatically.
+
+:::tip[Replacing the Switchboard]
+Universal Hubs covers what the HttpServer [Switchboard](/httpserver/switchboard/) does: hubs over HTTP with or without WebSockets,
+groups, [users](/universalhubs/hosting/#users), pushes from outside a hub (`IHubContext`),
+[client calls](/universalhubs/contracts/#client-calls-host--client-with-an-answer) the host waits on, resume with missed
+pushes replayed, and a [contract you can export](/universalhubs/contracts/#exporting-a-contract) for clients in another
+repo. The same hub also runs over Bluetooth, Multipeer and Nearby.
+:::
 
 ## Setup
 
@@ -70,7 +82,42 @@ public override Task OnConnectedAsync(HubConnection connection)
 }
 ```
 
-`connection.Id` is `ws:{id}`.
+`connection.Id` is `ws:{id}` (`sse:{id}` without WebSockets). The request's signed-in user is also the connection's
+[user](/universalhubs/hosting/#users) by default.
+
+## Without WebSockets
+
+`HttpSseHostTransport` serves a hub without WebSockets: the host's messages come down one Server-Sent Events stream, and
+the client's go up as plain POSTs. It's the same hub session as the WebSocket (calls, streams, pushes, files, media
+channels, resume), so nothing changes in the hub or the client's code. It is its own transport type, picked and ordered
+like any other.
+
+```csharp
+// host - WebSocket and SSE both
+.AddHub<GameHub>("game", hub => hub.UseHttp("_mygame._tcp", serverSentEvents: true))
+// host - SSE only
+.AddHub<ChatHub>("chat", hub => hub.UseHttpSse("_mychat._tcp", allowTunnel: true))
+
+// client - the WebSocket, falling back to SSE when it can't get through
+builder.Services.AddUniversalHubClient<IGameHub>("game", o => o.UseHttp("_mygame._tcp", h => h.FallbackToServerSentEvents = true));
+// client - SSE only
+builder.Services.AddUniversalHubClient<IChatHub>("chat", o => o.UseHttpSse("_mychat._tcp"));
+```
+
+- **Fallback.** `FallbackToServerSentEvents` adds `HttpSseClientTransport` right after the WebSocket, with the same
+  settings. When a host's WebSocket doesn't answer (a proxy refuses the upgrade, say), the connect moves on to its event
+  stream, the way a client falls back to its next transport. A host seen both ways is one entry in `DiscoverAll()`.
+- **One server, one advertisement.** Both HTTP transports share the HttpServer, `server.Http(...)` /
+  `server.HttpServer(...)` settings and each service type's mDNS advertisement, which lists SSE hubs under its own TXT
+  key. `server.HttpSse()` sets SSE up for [dynamic hubs](/universalhubs/dynamic-hubs/), which pick it with
+  `definition.UseHttpSse(...)`.
+- **Every POST goes through the server's middleware and authentication**, not just the request that opened the stream.
+  When the stream was opened by a signed-in user, a POST from anyone else is refused with 403.
+- **Tunnels** work as for the WebSocket: through a tunnel, a hub that doesn't allow it answers 404.
+- **Connecting by address** works too: `HttpHubHost.FromUrl(...)` hosts can be reached either way.
+- **`connection.HttpContext()`** is the request that opened the event stream. Connection ids are `sse:{id}`.
+- **Cost.** Messages travel base64-encoded in the stream (a third larger) and a POST per batch of messages up, so the
+  WebSocket is the better choice when it gets through.
 
 ## Tunnels (the Internet)
 
@@ -115,4 +162,4 @@ becomes `wss`.
 - **An mDNS TXT record** fits about six hub names per service type.
 - **Plane, hotel and public Wi-Fi** usually isolate clients from each other, so mDNS finds nothing there.
 
-See [How It Works](/universalhubs/how-it-works/#http) for the WebSocket session and the TXT record.
+See [How It Works](/universalhubs/how-it-works/#http) for the WebSocket session, the SSE routes and the TXT record.

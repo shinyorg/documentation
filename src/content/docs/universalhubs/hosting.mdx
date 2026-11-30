@@ -60,6 +60,8 @@ builder.Services.AddUniversalServer(server => server
 | `HostId` | a new id each app start | Identifies the host across transports, so a client that sees it several ways shows it once. Persist one for a stable id |
 | `ResumeWindow` | 30 seconds | How long a dropped client is [held](#dropped-links--resume). Zero turns it off |
 | `ResumeBufferSize` | 128 | Pushes kept for a held client |
+| `GetUserId` | the signed-in name | Which [user](#users) a connection belongs to |
+| `ClientCallTimeout` | 30 seconds | How long the host waits for a client to answer a [client call](/universalhubs/contracts/#client-calls-host--client-with-an-answer). Zero or less waits as long as the client stays connected |
 | `EnableFileTransfers(dir, ft => ...)` | off | [File transfers](/universalhubs/files/) on every transport |
 | `AuthorizeFile` | `null` | A gate for file transfers on every transport. Return `false` to refuse |
 | `EnableMediaChannels(maxPacketSize)` | off | [Media channels](/universalhubs/files/#media-channels) on every transport |
@@ -137,6 +139,7 @@ a transport offers, by type.
 | Member | |
 |---|---|
 | `ConnectionId` | The caller's id |
+| `UserId` | The caller's [user](#users), or `null` |
 | `Client` | `Name`, `AppVersion`, `Properties`, `Mtu` (the ATT MTU over BLE, 0 elsewhere), `ConnectedAt`, `Items`, and `Get<T>()` for transport features |
 | `Items` | Per-connection state, kept while the client is connected |
 | `ConnectionAborted` | Cancelled when the client goes away |
@@ -152,8 +155,36 @@ a transport offers, by type.
 | `AllExcept(ids)` | Everyone but these |
 | `Group(name)` / `Groups(names)` | Group members |
 | `GroupExcept(name, ids)` / `OthersInGroup(name)` | Group members, minus some |
+| `User(id)` / `Users(ids)` | Every connection of these [users](#users), on every transport |
 
-Every target exposes the contract's events as methods (`Clients.Others.Emote("host", "👋")`).
+Every target exposes the contract's events as methods (`Clients.Others.Emote("host", "👋")`), and its
+[client calls](/universalhubs/contracts/#client-calls-host--client-with-an-answer) for a target that holds one client
+(`await Clients.Caller.ConfirmResign("Resign?")`).
+
+### Users
+
+A connection can belong to a **user**, so the host reaches every device someone is signed in on at once:
+
+```csharp
+await this.Clients.User(order.CustomerId).OrderShipped(order.Id);
+await hubContext.DisconnectUser("mallory", "Banned");          // every connection of the user - returns how many
+```
+
+- **Who the user is** is decided once per connection, when it connects (before `OnConnectedAsync`), by
+  `UniversalServerOptions.GetUserId`. It's on `Context.UserId`, `HubConnection.UserId` and
+  `HubConnectedClient.UserId`.
+- **The default** is the authenticated name of the connection's `ClaimsPrincipal`: over HTTP (with or without
+  WebSockets), the user your HttpServer authentication signed the request in as. Bluetooth, Multipeer and Nearby have no
+  signed-in user, so it's `null` there unless `GetUserId` works it out, from the client's handshake properties for
+  example:
+
+```csharp
+server.Configure(o => o.GetUserId = connection =>
+    connection.Client.Properties.TryGetValue("token", out var token) ? tokens.Verify(token) : null);
+```
+
+- **A `GetUserId` that throws** refuses the client, with the exception's message.
+- **User ids are compared case-sensitively.** A user with no connection is no one: pushing to it does nothing.
 
 ### Groups
 
@@ -214,7 +245,7 @@ public class Lobby(IHubContext<GameHub> hub)
 }
 ```
 
-`IHubContext<THub>` also has `Groups`, the `ClientConnected` / `ClientDisconnected` / `ClientRenamed` events, and
+`IHubContext<THub>` also has `Groups`, `DisconnectUser(userId, reason)`, the `ClientConnected` / `ClientDisconnected` / `ClientRenamed` events, and
 [`MediaChannelOpened` / `GetMediaChannel(connectionId)`](/universalhubs/files/#media-channels). `ClientDisconnected`
 raises `HubClientDisconnectedEventArgs(Client, Disconnect)`.
 

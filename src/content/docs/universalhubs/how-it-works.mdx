@@ -15,17 +15,18 @@ core. Each transport only carries handshakes, calls, pushes and disconnects for 
   The proxy, events and file methods don't know which transport they're on.
 
 There are two wires. **Bluetooth LE** chunks messages into GATT frames. **HTTP, Multipeer and Nearby** share one
-**peer-link session** of whole messages, over a WebSocket, an `MCSession` or a Nearby channel.
+**peer-link session** of whole messages, over a WebSocket, a Server-Sent Events stream and POSTs, an `MCSession`, a
+Nearby channel or a channel of the Bluetooth L2CAP link.
 
 Everywhere:
 
 - **Values** are the exact bytes the hub's `IHubSerializer` wrote. They're never re-serialized, so any serializer works
   on every transport.
 - **The handshake** carries the protocol version, the client's name, app version and properties, whether it can resume,
-  and its serializer's name. The host refuses another protocol version, another serializer, a stopped hub, a full hub
+  whether it answers client calls, and its serializer's name. The host refuses another protocol version, another serializer, a stopped hub, a full hub
   and whatever `ValidateClient` refuses.
 - **Ordering.** The host sends each message to a client whole, under a lock. The client raises pushes one at a time, in
-  order. A client is registered and `OnConnectedAsync` has run before the handshake reply, and `Context.Abort()` takes
+  order. A client call goes out after the pushes made before it. A client is registered and `OnConnectedAsync` has run before the handshake reply, and `Context.Abort()` takes
   effect after the reply.
 - **Disconnect is cooperative.** The host sends a disconnect carrying a `HubDisconnectReason` and message; the client
   sends one before it leaves, so the host can tell a client that left from one that dropped.
@@ -65,6 +66,8 @@ split into frames that fit:
 | `Rename` (`0x14`), `HostRenamed` (`0x31`) | both | a new name |
 | `Resume` (`0x15`) | client → host | a dropped client back on a new link, with its resume token; answered with a `HandshakeAck` |
 | `Ping` (`0x16`), `Pong` (`0x25`) | client → host → client | a latency probe, empty. Only sent to a host whose `HandshakeAck` says `Ping` (3.1+) |
+| `ClientCall` (`0x32`), `ClientCallCancel` (`0x33`) | host → client | a [client call](/universalhubs/contracts/#client-calls-host--client-with-an-answer) by name with its arguments, and the host giving up on one. Only sent to a client whose handshake says `ClientCalls` |
+| `ClientCallResult` (`0x17`), `ClientCallError` (`0x18`) | client → host | the answer, or the handler's error, under the call's id |
 | `Disconnect` (`0x40`) | both | a reason code and an optional message |
 
 - **Matching replies**: frames are put back together by message id, and replies are matched to calls the same way.
@@ -114,6 +117,8 @@ HTTP, Multipeer and Nearby carry the same reliable, ordered messages:
 | `Rename`, `HostRenamed` | both | a new name |
 | `Resume` | client → host | a dropped client back on a new session, with its token; answered with a `HandshakeReply` |
 | `Ping`, `Pong` | client → host → client | a latency probe, empty. Only sent to a host whose `HandshakeReply` says `Ping` (3.1+) |
+| `ClientCall`, `ClientCallCancel` | host → client | a [client call](/universalhubs/contracts/#client-calls-host--client-with-an-answer) and its arguments, and the host giving up on one. Only sent to a client whose `Handshake` says `ClientCalls` |
+| `ClientCallResult`, `ClientCallError` | client → host | the answer, or the handler's error, under the call's id |
 | `Disconnect` | both | why the hub ended the session, or that the client is leaving |
 | `FileRequest`, `FileReply`, `FileDone` | both | file transfers. Replies use HTTP's status codes: 200, 400 bad name, 403 refused, 404 missing or no files, 409 exists, 413 too big |
 | `MediaOpen`, `MediaOpened`, `MediaPacket`, `MediaClose` | both | the media channel |
@@ -121,15 +126,22 @@ HTTP, Multipeer and Nearby carry the same reliable, ordered messages:
 - **Control records** (handshakes, errors, file requests) are JSON. Hub values are the serializer's bytes.
 - **Resume.** The reply carries a secret `ResumeToken` and `ResumeWindowSeconds`. After a dropped session the client
   opens a new one and sends `Resume` with the token. The host moves the held connection onto it - the new session takes
-  the connection's `ws:` / `mc:` / `nb:` id - answers with a handshake reply, then replays the pushes it kept.
+  the connection's `ws:` / `sse:` / `mc:` / `nb:` id - answers with a handshake reply, then replays the pushes it kept.
 - **Versioning.** `PeerProtocol.Version` (currently **2**) covers the message layout, the `PeerMessageKind` values
   (never renumbered), the control records, file names, Multipeer's advertisement keys and Nearby's endpoint info and
-  frames. The handshake refuses a mismatch.
+  frames. The handshake refuses a mismatch. Additive kinds and fields (`Ping`, client calls) don't change it: each side
+  only sends what the other announced.
 
 ### HTTP
 
 - **Each hub connection is a WebSocket** at `{BasePath}/{hub name}` (`/hubs/game`). One binary WebSocket message is one
   peer-link message. Files and media channels are in-band.
+- **Without WebSockets** (`HttpSseHostTransport`), `GET {BasePath}/{hub name}/sse` opens a `text/event-stream`. Its
+  first event (`line`) names the line: a random 128-bit id. Each event after that is one message, base64 in `data:`,
+  with a comment every 15 seconds to keep proxies from closing the stream. The client sends with
+  `POST .../sse/{line}`, a body of `[length:4 BE][message]` repeated, answered 204, one POST at a time and in order.
+  `DELETE .../sse/{line}` hangs up, and the host ends the stream to hang up. A POST to an unknown line is 404, a body
+  that's too large 413, and a POST from someone other than the user who opened the line 403.
 - **Tunnels.** Through a tunnel, a hub that doesn't allow it (or isn't served over HTTP) answers 404.
 - **mDNS** advertises one instance per service type per host, named after the host's `LocalName`. Hubs that share a type
   share one advertisement. Its TXT record carries:
@@ -140,10 +152,11 @@ HTTP, Multipeer and Nearby carry the same reliable, ordered messages:
 | `hostId` | `UniversalServerOptions.HostId` |
 | `name` | The host's name |
 | `path` | The base path |
-| `hubs` | The running hubs' names, comma separated. A TXT string holds 255 bytes, so about six hubs |
+| `hubs` | The running WebSocket hubs' names, comma separated. A TXT string holds 255 bytes, so about six hubs |
+| `sse` | The running hubs served without WebSockets, the same way. Older clients ignore it |
 
-- **Versioning.** `UniversalHubProtocol.Version` (currently **3**) covers the WebSocket route and the TXT keys. Clients
-  skip hosts advertising another version.
+- **Versioning.** `UniversalHubProtocol.Version` (currently **3**) covers the routes and the TXT keys. Clients skip hosts
+  advertising another version. The SSE routes and the `sse` key are additive, so the version is unchanged.
 
 ### Multipeer
 
