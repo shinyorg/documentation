@@ -791,6 +791,19 @@ export const categories: CategoryCopy[] = [
                 os: ['android', 'ios', 'windows'],
             },
             {
+                label: 'MAUI Platforms',
+                tagline: 'Run your MAUI app in the browser and on Apple TV',
+                summary: 'Custom .NET MAUI backends for the web (WebAssembly, real DOM elements, no Blazor) and Apple TV (native UIKit views driven by the Siri Remote). Write a normal MAUI app; the backend supplies the handlers. The macOS (AppKit) backend has moved to dotnet/maui-labs.',
+                highlights: [
+                    'Web: every control is a real DOM element, deployable to any static host',
+                    'Apple TV: UIKit views and the tvOS focus engine',
+                    'XAML, Shell, bindings and Essentials as usual',
+                ],
+                packages: ['Platform.Maui.Web', 'Platform.Maui.Web.Essentials', 'Platform.Maui.TvOS', 'Platform.Maui.Essentials.TvOS'],
+                frameworks: ['maui'],
+                os: ['web', 'tvos'],
+            },
+            {
                 label: 'MSBuild Permissions',
                 tagline: 'Declare permissions once; MSBuild writes the manifest and Info.plist',
                 summary: 'Declare permissions in your project file and let MSBuild generate the Android manifest entries and iOS Info.plist entries. No more editing XML by hand.',

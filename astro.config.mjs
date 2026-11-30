@@ -49,6 +49,20 @@ const announcementConfig = {
   rotateMs: 6000,
   items: [
     {
+      id: 'maui-web',
+      title: '.NET MAUI on the Web',
+      description: 'Run your MAUI app in the browser on WebAssembly - real DOM elements, no Blazor. Try [the web sample](https://shinyorg.github.io/mauiplatforms/) and the [.NET MAUI Gallery](https://gallery.dotnetmaui.com/)',
+      href: '/mauiplatforms/web/',
+      cta: 'Get started',
+    },
+    {
+      id: 'maui-tvos',
+      title: '.NET MAUI on Apple TV',
+      description: 'Native UIKit views driven by the Siri Remote and the tvOS focus engine',
+      href: '/mauiplatforms/tvos/',
+      cta: 'Get started',
+    },
+    {
       id: 'docdb-150',
       title: 'DocumentDB v15',
       description: '[Schema versioning](/documentdb/schema-versioning/), [document expiration (TTL)](/documentdb/expiration/), [inheritance](/documentdb/inheritance/), [Include for related documents](/documentdb/querying/#loading-related-documents-with-include), [Increment, Push & Pull in ExecuteUpdate](/documentdb/querying/#increment-unset-and-array-operations) and [C# union type queries](/documentdb/querying/#c-union-types)',

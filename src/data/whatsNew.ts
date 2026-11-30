@@ -12,6 +12,20 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2026-11-30",
+    title: ".NET MAUI on the Web",
+    href: "/mauiplatforms/web/",
+    icon: "seti:html",
+    description: "<code>Platform.Maui.Web</code> runs a MAUI app in the browser on WebAssembly. Every control is a real DOM element positioned by MAUI's own layout engine: no Blazor, no canvas-drawn UI. Publish to any static host. See it in the web sample and the .NET MAUI Gallery at gallery.dotnetmaui.com.",
+  },
+  {
+    date: "2026-11-30",
+    title: ".NET MAUI on Apple TV",
+    href: "/mauiplatforms/tvos/",
+    icon: "apple",
+    description: "<code>Platform.Maui.TvOS</code> runs a MAUI app on Apple TV with native UIKit views, moved between by the Siri Remote and the tvOS focus engine. Pages, navigation, a virtualized <code>CollectionView</code> and Essentials. The macOS (AppKit) backend has moved to dotnet/maui-labs.",
+  },
+  {
     date: "2026-11-27",
     title: "Universal Hubs 3",
     href: "/universalhubs/release-notes/",

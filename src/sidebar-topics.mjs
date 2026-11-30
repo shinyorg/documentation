@@ -165,6 +165,7 @@ export const sidebarTopics = [
           { label: 'Reminders', link: 'actors/reminders', dateCreated: '2026-10-03', dateUpdated: '2026-10-03' },
           { label: 'Filters, Context & Telemetry', link: 'actors/filters', dateCreated: '2026-10-03', dateUpdated: '2026-10-03' },
           { label: 'Remoting', link: 'actors/remoting', dateCreated: '2026-10-03', dateUpdated: '2026-10-03' },
+          { label: 'Mesh', link: 'actors/mesh', dateCreated: '2026-11-30', dateUpdated: '2026-11-30' },
           { label: 'MAUI & Blazor', link: 'actors/platforms', dateCreated: '2026-10-03', dateUpdated: '2026-10-03' },
           { label: 'Testing', link: 'actors/testing', dateCreated: '2026-10-03', dateUpdated: '2026-10-03' },
           { label: 'Build Diagnostics', link: 'actors/diagnostics', dateCreated: '2026-10-03', dateUpdated: '2026-10-03' },
@@ -802,6 +803,17 @@ export const sidebarTopics = [
           { label: 'App Shortcuts', link: 'mauishell/appshortcuts', dateCreated: '2026-09-04', dateUpdated: '2026-09-04' },
           { label: 'AI Integration', link: 'mauishell/ai', dateCreated: '2026-04-26', dateUpdated: '2026-04-26' },
           { label: 'Release Notes', link: 'mauishell/release-notes', dateCreated: '2026-03-04', dateUpdated: '2026-03-04' }
+        ]
+      },
+      {
+        label: 'MAUI Platforms',
+        jumpTo: true,
+        items: [
+          { label: 'Overview', link: 'mauiplatforms/', dateCreated: '2026-11-30', dateUpdated: '2026-11-30' },
+          { label: 'Web (WebAssembly)', link: 'mauiplatforms/web', dateCreated: '2026-11-30', dateUpdated: '2026-11-30' },
+          { label: 'Apple TV (tvOS)', link: 'mauiplatforms/tvos', dateCreated: '2026-11-30', dateUpdated: '2026-11-30' },
+          { label: 'Web Sample', link: 'https://shinyorg.github.io/mauiplatforms/', attrs: { target: '_blank' } },
+          { label: 'MAUI Gallery (Web)', link: 'https://gallery.dotnetmaui.com/', attrs: { target: '_blank' } }
         ]
       },
       {
