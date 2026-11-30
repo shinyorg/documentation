@@ -70,6 +70,38 @@ o.UseBluetoothLE(serviceUuid: "FE11", characteristicUuid: ChatCharacteristicUuid
 | `SecureMediaChannels` | `false` | The same, for media channels |
 | `FileTransfer` | Shiny's | `L2CapTransferOptions`: L2CAP chunk sizes and timeouts |
 | `DynamicServiceUuid` | the compiled hubs' service | The GATT service [dynamic hubs](/universalhubs/dynamic-hubs/) are characteristics in |
+| `L2CapLink` | `true` | Serve the [L2CAP link](#the-l2cap-link). Off, every client uses GATT frames. Off by itself when an `IBleFileHandler` is registered |
+| `SecureL2CapLink` | `false` | Listen for secure L2CAP channels for the link |
+
+| `UseBluetoothLE(service, characteristic, o => ...)` (client) | Default | |
+|---|---|---|
+| `L2CapLink` | `true` | Use the host's L2CAP link when it serves one. Off, this client always uses GATT frames |
+
+## The L2CAP Link
+
+Discovery stays on the advertisement, but connections don't have to stay on GATT. A host serves an **L2CAP link**,
+and a client that can open L2CAP channels carries **every hub connection to that device over one L2CAP channel**.
+
+- **What travels on it**: calls, pushes, streams, files and media, multiplexed per hub connection. It's the same session
+  [HTTP, Multipeer and Nearby](/universalhubs/how-it-works/#the-peer-link-session) run, at L2CAP throughput and latency
+  rather than in GATT-sized frames.
+- **One channel per device.** A central has one Bluetooth link to a device, and the platforms won't hold two L2CAP
+  channels to one PSM over it. So a chat and a game connected to the same host share the channel. Media for any number
+  of hubs works, because each stream is tagged by its hub connection. The channel closes with the last hub client on
+  the device.
+- **How a client finds it**: each hub service has a readable characteristic holding the link's PSM. A client reads it
+  when it connects.
+- **Fallback.** GATT frames, with separate L2CAP channels for files and media, are used when:
+  - the host is from before 3.1, or has the link off;
+  - the device can't open L2CAP channels (Android before API 29);
+  - the link won't open;
+  - the client opts out.
+- **Dropped links resume on the link**, like any other connection: the host holds the connection, and the client opens a
+  new channel and takes it back.
+- **On the host** the clients are Bluetooth clients like any other: `connection.Transport is BleHostTransport`, and
+  `connection.Peripheral()` is the central (its `Mtu` is 0, since there's no ATT MTU on the link). File requests follow
+  the server's `EnableFileTransfers` rules, as on the other transports. An `IBleFileHandler` only sees GATT-frame
+  clients' requests, so registering one turns the link off.
 
 ## In the Hub
 
@@ -91,19 +123,22 @@ client resumes, on whichever central it comes back on (Android gives a reconnect
 ## Discovery and Connecting
 
 - `host.Endpoint<BleHubEndpoint>()` has the `Peripheral`, the advertised `Name` and the `Rssi`.
-- `Connect` connects, asks for the largest ATT MTU (517; Apple platforms negotiate on their own), subscribes for pushes
-  and completes the handshake.
-- **One BLE connection per host.** Hub clients connected to the same host share one BLE connection, reference counted.
+- `Connect` connects and reads the host's link record. On the [L2CAP link](#the-l2cap-link) it opens (or shares) the
+  device's channel. On GATT frames it asks for the largest ATT MTU (517; Apple platforms negotiate on their own) and
+  subscribes for pushes. Either way it then completes the handshake.
+- **One BLE connection per host.** Hub clients connected to the same host share one BLE connection, and one L2CAP link,
+  reference counted. On GATT frames they share one file channel per device too.
+- **Signal strength**: `host.SignalStrength` (from the scan) and `client.ReadSignalStrength()` (the connected link), in dBm.
 - **A scan can't tell which hubs a host is running.** Joining a stopped hub is refused at the handshake.
 - **Its own host.** An app that hosts and scans at once doesn't list itself. The match is the service plus the
   advertised local name, so give hosts distinct names.
 
 ## What's Different
 
-- **Throughput** over GATT is a few KB/s: plenty for moves, commands and state. Messages are chunked to the link's MTU.
-  Use [files](/universalhubs/files/) for anything big.
-- **Files and media channels** go over L2CAP (Android API 29+). `CanTransferFiles` and `CanOpenMediaChannel` are
-  false without it.
+- **Throughput** on the L2CAP link is what the radio gives L2CAP. Over GATT frames it's a few KB/s: plenty for moves,
+  commands and state, chunked to the link's MTU. Use [files](/universalhubs/files/) for anything big.
+- **Files and media channels** need L2CAP (Android API 29+): on the link, or on their own channels next to GATT frames.
+  Without L2CAP, `CanTransferFiles` and `CanOpenMediaChannel` are false.
 - **Disconnecting is cooperative.** iOS can't force a central off a peripheral, so the host asks the client to leave
   and the client library complies. A client that vanishes is removed when it unsubscribes or by the sweep, after its
   [resume window](/universalhubs/hosting/#dropped-links--resume).
@@ -114,6 +149,6 @@ client resumes, on whichever central it comes back on (Android gives a reconnect
 |---------|-----|----------------------|---------|---------|
 | Host | Foreground | Yes | Yes | — |
 | Client | Yes | Yes | Yes | Register an `IBleManager` |
-| Files and media channels (L2CAP) | Yes | Yes | API 29+ | — |
+| The L2CAP link, files and media channels | Yes | Yes | API 29+ | — |
 
 See [How It Works](/universalhubs/how-it-works/#bluetooth-le) for the GATT layout and frames.

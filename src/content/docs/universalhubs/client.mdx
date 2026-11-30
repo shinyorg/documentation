@@ -54,7 +54,7 @@ public class JoinViewModel(IUniversalHubClient<IGameHub> client)
             // host.Key: stable across every transport
             // host.Name, host.HostId
             // host.Transports: the client transport types it is seen on, in priority order - empty means it has gone
-            var rssi = host.Endpoint<BleHubEndpoint>()?.Rssi;
+            var rssi = host.SignalStrength;    // dBm, the strongest a transport saw - only Bluetooth has one, else null
             var onWifi = host.IsSeenOver<HttpClientTransport>();
         });
 }
@@ -102,7 +102,43 @@ new HubConnectOptions("Allan").Only<NearbyClientTransport>();         // this an
 | `Transports` / `Transport` | Every transport this client has, and the one carrying the connection |
 | `CanTransferFiles`, `UploadFile`, `DownloadFile` | See [Files](/universalhubs/files/) |
 | `CanOpenMediaChannel`, `OpenMediaChannel` | See [Media Channels](/universalhubs/files/#media-channels) |
+| `CanMeasureLatency`, `MeasureLatency()`, `Latency`, `LatencyChanged` | See [Link Quality](#link-quality) |
+| `ReadSignalStrength()` | See [Link Quality](#link-quality) |
 | `Disconnect()` | Leaves the hub, telling the host first |
+
+## Link Quality
+
+Two numbers describe the link to the host: its **latency**, on every transport, and its **signal strength**, over
+Bluetooth only.
+
+```csharp
+// latency: on request...
+var roundTrip = await client.MeasureLatency();       // one ping to the host and back
+var latest = client.Latency;                         // TimeSpan?, the last one measured
+
+// ...or on an interval, set at registration
+builder.Services.AddUniversalHubClient<IGameHub>("game", o =>
+{
+    o.UseHttp("_mygame._tcp").UseBluetoothLE("FE10", GameCharacteristicUuid);
+    o.LatencyInterval = TimeSpan.FromSeconds(2);
+});
+client.LatencyChanged += (_, roundTrip) => this.Ping = $"{roundTrip.TotalMilliseconds:0} ms";
+
+// signal strength: dBm over Bluetooth, null on every other transport
+int? rssi = await client.ReadSignalStrength();
+```
+
+- **What latency measures.** The host's core answers a ping with no hub code involved. The ping travels with everything
+  else on the link, so a busy link (pushes, a file transfer, Bluetooth's small frames) shows up in it. That is the
+  latency a game sees.
+- **Off by default.** `LatencyInterval` is null, so nothing is measured until you ask. Pinging isn't free on a
+  Bluetooth link: a second or two is plenty. Pings pause while `Reconnecting` and stop with the connection.
+- **Older hosts.** A host from before 3.1 doesn't answer pings, and says so in its handshake reply: `CanMeasureLatency`
+  is false, and `MeasureLatency` throws `NotSupportedException`. A transport of your own reports false until it
+  implements pings.
+- **Signal strength** is a radio read of the connected peripheral, so read it only while it is on screen. Wi-Fi,
+  Multipeer and Nearby don't expose one to apps, so they return null. At discovery, `HubHostInfo.SignalStrength`
+  (and each `HubEndpoint.SignalStrength`) gives the last seen value without connecting.
 
 ## Turning Transports On and Off
 
@@ -206,7 +242,8 @@ connected. See [Disconnect Reasons](/universalhubs/hosting/#disconnect-reasons) 
 ## Several Hubs on One Host
 
 Register a client per hub. Each connects on its own; over BLE, clients connected to the same host share one BLE
-connection, which is reference counted, so disconnecting one leaves the others connected.
+connection and one [L2CAP link](/universalhubs/bluetoothle/#the-l2cap-link), both reference counted, so disconnecting
+one leaves the others connected.
 
 ```csharp
 builder.Services.AddUniversalHubClient<IGameHub>("game", o => o.UseHttp("_mygame._tcp").UseBluetoothLE("FE10", GameCharacteristicUuid));

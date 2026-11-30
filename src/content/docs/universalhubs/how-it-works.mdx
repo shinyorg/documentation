@@ -64,6 +64,7 @@ split into frames that fit:
 | `Push` (`0x30`) | host → client | an event and its arguments |
 | `Rename` (`0x14`), `HostRenamed` (`0x31`) | both | a new name |
 | `Resume` (`0x15`) | client → host | a dropped client back on a new link, with its resume token; answered with a `HandshakeAck` |
+| `Ping` (`0x16`), `Pong` (`0x25`) | client → host → client | a latency probe, empty. Only sent to a host whose `HandshakeAck` says `Ping` (3.1+) |
 | `Disconnect` (`0x40`) | both | a reason code and an optional message |
 
 - **Matching replies**: frames are put back together by message id, and replies are matched to calls the same way.
@@ -75,6 +76,26 @@ split into frames that fit:
   of a handshake. The host moves the held connection onto the new central and replays the pushes it kept.
 - **Versioning.** `FrameCodec.ProtocolVersion` (currently **2**) covers the frame layout and kinds. `FrameKind` values
   never change. The handshake refuses a mismatch.
+
+### The L2CAP Link
+
+A client that can open L2CAP channels skips GATT frames. It runs the [peer-link session](#the-peer-link-session) over
+one L2CAP channel per device:
+
+- **Finding it.** Each hub service has a readable characteristic, `e9a6f2b1-4c7d-4a35-9b1e-6d2f0c8a5e71`, holding
+  `[link version][PSM:2 LE][secure]`. A PSM of 0, a missing characteristic or another version means GATT frames.
+- **Framing.** The channel is a byte stream, cut into frames: `[length of the rest:4 LE][kind][channel:4 LE] + body`.
+
+| Kind | Direction | |
+|---|---|---|
+| `Open` (`0x01`) | client → host | a new channel (one per hub connection); body = the link version. The host answers a version it doesn't speak with `Close` |
+| `Message` (`0x02`) | both | one message of the channel's session: a peer-link message, or a part of an in-band file, framed as over a WebSocket |
+| `Close` (`0x03`) | both | the channel is over |
+
+- **Each channel** is one hub connection's session: the handshake by hub name, calls, pushes, files (chunked in-band)
+  and media (`MediaOpen`, `MediaPacket`).
+- **Versioning.** The link's framing has its own version (currently **1**), in the record and every `Open`. Kinds never
+  change. The messages inside are the peer-link session's, under `PeerProtocol.Version`.
 
 ## The Peer-Link Session
 
@@ -92,6 +113,7 @@ HTTP, Multipeer and Nearby carry the same reliable, ordered messages:
 | `Push` | host → client | the event and its arguments |
 | `Rename`, `HostRenamed` | both | a new name |
 | `Resume` | client → host | a dropped client back on a new session, with its token; answered with a `HandshakeReply` |
+| `Ping`, `Pong` | client → host → client | a latency probe, empty. Only sent to a host whose `HandshakeReply` says `Ping` (3.1+) |
 | `Disconnect` | both | why the hub ended the session, or that the client is leaving |
 | `FileRequest`, `FileReply`, `FileDone` | both | file transfers. Replies use HTTP's status codes: 200, 400 bad name, 403 refused, 404 missing or no files, 409 exists, 413 too big |
 | `MediaOpen`, `MediaOpened`, `MediaPacket`, `MediaClose` | both | the media channel |
