@@ -18,14 +18,39 @@ No Blazor, no Razor components, no canvas-drawn UI.
 - The [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0). No workload is needed (`wasm-tools` only if you opt into AOT).
 - Any modern browser to run the result.
 
+:::note[Upgrading from 0.7?]
+From 0.8.0 the packages target `net11.0-browser` instead of plain `net11.0`. See [Migrating to 0.8.0](#migrating-to-080).
+:::
+
+## Quick start: the template
+
+```bash
+dotnet new install Platform.Maui.Web.Templates
+dotnet new maui-browser -n MyApp
+cd MyApp
+dotnet run -f net11.0-browser
+```
+
+`maui-browser` is MAUI's app template with the browser as one more target framework: Android, iOS, Mac Catalyst and
+`net11.0-browser` in one project, on the [`Platform.Maui.Web.Sdk`](#single-project-the-browser-as-another-target-framework)
+MSBuild SDK. Its app icon is the browser favicon and its `MauiSplashScreen` is the [splash screen](#splash-screen) while
+.NET loads, with no `index.html` to write. Remove the target frameworks you don't need.
+
+The same package has `mauiweb` (`dotnet new mauiweb -n MyApp`), a browser-only app: the project the steps below build
+by hand.
+
 ## Setup
+
+These steps build a web-only app by hand. To add the browser to an existing MAUI app instead, see
+[Single project](#single-project-the-browser-as-another-target-framework).
 
 ### 1. Project file
 
 ```xml title="MyApp.csproj"
 <Project Sdk="Microsoft.NET.Sdk.WebAssembly">
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <!-- The .NET SDK's browser platform (from 0.8.0; earlier versions used plain net11.0). -->
+    <TargetFramework>net11.0-browser</TargetFramework>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -62,7 +87,7 @@ comes in through the `Platform.Maui.Web` package.
     <script type="module" src="./main.js"></script>
 </head>
 <body>
-    <div id="loading">Loading…</div>
+    <div id="maui-loading">Loading…</div>
 </body>
 </html>
 ```
@@ -72,10 +97,13 @@ import { dotnet } from './_framework/dotnet.js';
 
 const { runMain } = await dotnet.create();
 await runMain();
-document.getElementById('loading')?.remove();
+document.getElementById('maui-loading')?.remove();
 ```
 
 Use `runMain()`, not `dotnet.run()`: `run()` exits the runtime when `Main` returns, which would stop the app.
+
+With a `MauiSplashScreen` (see [Splash screen](#splash-screen)) the splash screen covers the page while .NET loads, so
+the placeholder text can go. Give `<body>` the splash color as its background so there's no flash before it appears.
 
 ### 3. Entry point and MAUI setup
 
@@ -122,13 +150,179 @@ The app fills the whole page. To host it inside part of an existing page, overri
 ### 4. Write the app as usual
 
 Everything else is standard MAUI: XAML or C# pages, `Shell`, `NavigationPage`, bindings, styles, `DisplayAlertAsync`.
-`Resources/Images`, `Resources/Fonts`, `Resources/Raw` and `Resources/AppIcon` are picked up and served from the site root,
-as in a MAUI single project.
+The same folders as a MAUI single project are picked up and served from the site root, by name rather than by their
+path under `Resources/`:
+
+| Folder | Item | Served at |
+|---|---|---|
+| `Resources/Images/` | `MauiImage` | `/{name}.{ext}`. SVGs are served as SVG, and `Source="name.png"` finds `name.svg` |
+| `Resources/Fonts/` | `MauiFont` | `/{file}`. Register with `ConfigureFonts` |
+| `Resources/Raw/` | `MauiAsset` | `/{LogicalName}`, or its path under `Raw/`. Read with `FileSystem.OpenAppPackageFileAsync` |
+| `Resources/AppIcon/appicon.svg` | `MauiIcon` | `/favicon.svg` (linked in step 2) |
+| `Resources/Splash/splash.svg` | `MauiSplashScreen` | `/maui-splash.svg`, shown while .NET loads. See [Splash screen](#splash-screen) |
+
+Set `<EnableDefaultMauiResourceItems>false</EnableDefaultMauiResourceItems>` to declare these items yourself.
 
 :::tip[Already have a MAUI app?]
-Add a web project beside it that links the app's XAML and C# (leaving `Platforms/` and `MauiProgram.cs` behind), or
-move the UI into a shared library that also targets plain `net11.0`. XAML needs no web-specific setup.
+The simplest route is to add `net11.0-browser` to the app itself: see
+[Single project](#single-project-the-browser-as-another-target-framework). To keep the app project unchanged, add a
+web project beside it that links the app's XAML and C# (leaving `Platforms/` and `MauiProgram.cs` behind) and its
+`Resources/` items, including the `MauiSplashScreen` with its `Color`, `DarkColor` and `BaseSize`. Or move the UI into
+a shared library that also targets `net11.0-browser`. XAML needs no web-specific setup.
 :::
+
+## Single project: the browser as another target framework
+
+A MAUI single project can build for the browser the way it builds for Android or iOS: add `net11.0-browser` to
+`TargetFrameworks` and use the `Platform.Maui.Web.Sdk` MSBuild SDK. The [`maui-browser` template](#quick-start-the-template)
+starts you here; to convert an existing app, change its project like this:
+
+```xml title="MyApp.csproj"
+<Project Sdk="Platform.Maui.Web.Sdk/0.8.0-beta1">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0-android;net11.0-ios;net11.0-maccatalyst;net11.0-browser</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <!-- [JSImport] marshalling in the browser build generates unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Also the browser tab's title. -->
+    <ApplicationTitle>My App</ApplicationTitle>
+    ...
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- At least the version Platform.Maui.Web needs: 11.0.10 for 0.8.0. -->
+    <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
+  </ItemGroup>
+
+  <!-- The SDK references Platform.Maui.Web for the browser; Essentials is optional. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'browser'">
+    <PackageReference Include="Platform.Maui.Web.Essentials" Version="0.8.0-beta1" />
+  </ItemGroup>
+</Project>
+```
+
+The entry point goes in `Platforms/Browser/`, which is compiled for `net11.0-browser` only, as `Platforms/Android/` is
+for Android. `MauiProgram.cs` stays shared, with the browser as one more platform:
+
+```csharp title="Platforms/Browser/Program.cs"
+using Microsoft.Maui.Platform.Web;
+
+namespace MyApp;
+
+public class MyWebApp : WebMauiApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
+}
+
+public static class Program
+{
+    public static Task Main() => new MyWebApp().RunAsync();
+}
+```
+
+```csharp title="MauiProgram.cs"
+#if BROWSER
+using Microsoft.Maui.Essentials.Web;
+using Microsoft.Maui.Platform.Web.Hosting;
+#endif
+
+var builder = MauiApp.CreateBuilder();
+#if BROWSER
+builder.UseMauiAppWeb<App>().UseWebEssentials();
+#else
+builder.UseMauiApp<App>();
+#endif
+```
+
+`dotnet build -f net11.0-browser`, `dotnet run -f net11.0-browser` (the WebAssembly dev server) and
+`dotnet publish -f net11.0-browser -c Release` work as for any other target framework.
+
+What the SDK does:
+
+- **Builds the browser target framework with the WebAssembly SDK** (`Microsoft.NET.Sdk.WebAssembly`) and every other
+  target framework with `Microsoft.NET.Sdk`. A NuGet package can't make that choice, because its build files are
+  imported too late, so it takes an MSBuild SDK.
+- **References `Platform.Maui.Web`** for the browser target framework, at the SDK's own version. Set
+  `<MauiWebImplicitPackageReference>false</MauiWebImplicitPackageReference>` to reference it yourself.
+- **Supplies `index.html` and `main.js`** when the project has no `wwwroot/index.html`. The page is titled with
+  `ApplicationTitle`, uses the `MauiIcon` as its favicon, and shows the `MauiSplashScreen` from its first paint. Add
+  your own `wwwroot/index.html` (and `main.js`) to replace them.
+
+`Platforms/Browser/` is registered with MAUI's single project, and the project's `MauiImage`, `MauiFont`, `MauiAsset`
+and `MauiIcon` items are served from the site root as in a web-only app.
+
+:::caution[Things to know]
+- **Use `<TargetFrameworks>` (plural)**, even for one target framework. The SDK picks the WebAssembly SDK from the
+  target framework of each inner build, which a single `<TargetFramework>` doesn't have yet when the SDK is chosen.
+  The build stops with `MAUIWEB001` if you use the singular.
+- **Conditions in the project body** can't test `$(TargetPlatformIdentifier)`, because the SDK sets it after the body
+  is read. Test `$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)'))`, as MAUI's template does.
+- **Pin the SDK version**, in the `Sdk` attribute (`Platform.Maui.Web.Sdk/0.8.0-beta1`) or in `global.json`'s
+  `msbuild-sdks`.
+- **`Microsoft.Maui.Controls` must be at least the version `Platform.Maui.Web` needs** (11.0.10 for 0.8.0). MAUI's
+  template references `$(MauiVersion)`, the installed workload's version, which can be older, and NuGet then reports
+  a downgrade (`NU1605`). Reference the newer version explicitly.
+:::
+
+`samples/SampleSingle` in the repository is a Mac Catalyst and browser app built this way.
+
+## Splash screen
+
+The app's `MauiSplashScreen` is its web splash screen too: the image, centred on its `Color` at its `BaseSize`, as on
+the other platforms. `DarkColor` is the background when the browser prefers a dark color scheme.
+
+```xml
+<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#512BD4" DarkColor="#1B1033" BaseSize="128,128" />
+```
+
+In a web-only project with `EnableDefaultMauiResourceItems` on (the default), `Resources/Splash/splash.svg` (or `.png`)
+is picked up without the item; add the item to set its color and size. It's on screen before .NET downloads and fades
+out once the first window is displayed.
+
+- **Before .NET loads:** the image and its settings go into the runtime config, which the WebAssembly runtime loads
+  first. `Platform.Maui.Web` then adds a `#maui-splash` element to whatever `index.html` you have, before any assembly
+  downloads. The SDK's default page renders the element in the HTML itself, so it's there on the first paint. A page
+  that has its own `#maui-splash` element keeps it.
+- **Your own `index.html`:** the splash screen appears once the runtime config has loaded, a moment after the first
+  paint. Give `<body>` the splash `Color` as its background, and drop any "Loading…" placeholder. To have it on the
+  first paint, put the element in the page yourself:
+
+```html
+<div id="maui-splash" aria-hidden="true" style="--maui-splash-color: #512BD4">
+    <img src="maui-splash.svg" alt="" style="width: 128px; height: 128px">
+</div>
+```
+
+### Hiding it from code
+
+By default the splash screen fades out after MAUI's first frame. `WebSplashScreen` (namespace
+`Microsoft.Maui.Platform.Web`) keeps it up longer or hides it yourself:
+
+```csharp title="MauiProgram.cs"
+// inside #if BROWSER in a single project
+WebSplashScreen.KeepVisibleUntil(catalog.LoadAsync());   // also wait for this task
+
+WebSplashScreen.AutoHide = false;                        // or hide it yourself...
+WebSplashScreen.Hide();                                  // ...whenever the app is ready
+```
+
+- `KeepVisibleUntil(Task)` holds the splash screen until the task finishes as well as the first window. A task that
+  fails or is cancelled ends the wait too.
+- `AutoHide` (default `true`) hides it once the first window is up and every held task has finished. Set it to `false`
+  before the first window is created to hide it only with `Hide()`.
+- `Hide()` hides it now, with its fade. Called before the backend has started, it hides it as soon as it can.
+  `IsHidden` tells you whether it's gone or going.
+
+### Styling and turning it off
+
+- Its rules have zero specificity, so any `#maui-splash` rule of your own wins. The background is the
+  `--maui-splash-color` custom property (`--maui-splash-dark-color` in dark mode), the image is `#maui-splash img`, and
+  the fade is the `opacity` transition to `#maui-splash.maui-splash-hidden` (none under `prefers-reduced-motion`).
+- Turn it off with `<MauiWebSplashScreen>false</MauiWebSplashScreen>`, or by having no `MauiSplashScreen` item.
+- `Color` and `DarkColor` take a CSS color name or hex (`#RGB`, `#RRGGBB`, or MAUI's `#AARRGGBB`). `TintColor`,
+  `DarkFile` and `DarkTintColor` aren't applied on the web: the same image is shown in both color schemes.
 
 ## Run and publish
 
@@ -137,6 +331,7 @@ dotnet run                               # dev server; open the URL it prints
 dotnet publish -c Release -o publish     # static site in publish/wwwroot
 ```
 
+In a [single project](#single-project-the-browser-as-another-target-framework), add `-f net11.0-browser` to both.
 Upload `publish/wwwroot` to any static host (GitHub Pages, Azure Static Web Apps, Netlify, S3/CloudFront, nginx).
 
 - `.wasm` must be served as `application/wasm`. Most hosts already do this.
@@ -245,3 +440,110 @@ builder.UseMauiMapsWeb(options =>
   `ClusterClicked` and custom cluster images (`ClusterImageSource` / `ClusterImageProvider`).
 - **Not supported:** `IsTrafficEnabled` (there is no keyless traffic layer) and `MapStyle` (Google Maps style JSON).
 - The browser asks before sharing the user's location, and only on HTTPS or localhost.
+
+## Shipping web assets from a library
+
+A library ships JavaScript, TypeScript, CSS, images and other files to web apps the way a Blazor library does:
+**everything under its `wwwroot/` is a static web asset.** The app serves those files at `_content/{PackageId}/`,
+publishes them to its `wwwroot`, and fingerprints and compresses them. This works whether the library is a project
+reference or a package, including transitive references. Nothing is embedded in the assembly.
+
+Use the static web assets SDK, the one Blazor libraries build on, without Razor:
+
+```xml title="My.Library.csproj"
+<Project Sdk="Microsoft.NET.Sdk.StaticWebAssets">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0-android;net11.0-ios;net11.0-browser</TargetFrameworks>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'browser'">
+    <PackageReference Include="Platform.Maui.Web" Version="0.8.0-beta1" />
+  </ItemGroup>
+</Project>
+```
+
+`Microsoft.NET.Sdk.Razor` works too. The files are packed once for all target frameworks, and apps on other platforms
+ignore them.
+
+### Loading a module
+
+`Platform.Maui.Web` generates an internal `MauiWebAssets` class in the library's root namespace. It holds the path of
+each file under `wwwroot/` as the app serves it, named after the file in PascalCase (`wwwroot/lib/chart.min.js` is
+`LibChartMinJs`), plus a `ContentPath` constant for the `_content/{PackageId}/` folder. `WebAssets.ImportModuleAsync`
+imports a module once (later calls share the first import), resolved against the document's base URI so the app also
+works below a site's root:
+
+```csharp title="Platforms/Browser/ChartJs.cs"
+using System.Runtime.InteropServices.JavaScript;
+using Microsoft.Maui.Platform.Web;
+
+internal static partial class ChartJs
+{
+    const string Module = "my-chart";
+
+    public static Task EnsureLoadedAsync() => WebAssets.ImportModuleAsync(Module, MauiWebAssets.MyChartJs);
+
+    [JSImport("draw", Module)]
+    public static partial void Draw(JSObject canvas, string json);
+}
+```
+
+`WebAssets.IsModuleLoaded(name)` tells you whether a module has loaded, and `WebAssets.Resolve(path)` turns a relative
+path into a URL. Set `<MauiWebGenerateAssetPaths>false</MauiWebGenerateAssetPaths>` to turn the generated class off.
+
+### TypeScript
+
+Add `Microsoft.TypeScript.MSBuild` and a `tsconfig.json`, as in a Blazor library. Each `wwwroot/**/*.ts` compiles to
+`.js` when the library builds, and the SDK serves the output. Apps never need Node or TypeScript. `MauiWebAssets` lists
+each TypeScript file under its `.js` name (`greeting.ts` is `GreetingJs`).
+
+```xml
+<PackageReference Include="Microsoft.TypeScript.MSBuild" Version="7.0.1" PrivateAssets="all" />
+<!-- Otherwise tsconfig.json is copied into every app that references the library. -->
+<Content Update="tsconfig.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+```
+
+### Initializers and stylesheets
+
+A file named `{PackageId}.lib.module.js` in `wwwroot/` is a library initializer. The WebAssembly runtime finds it in
+every library and calls its exports, with no `<script>` tag, like a Blazor library's JS initializer. The plain
+WebAssembly runtime calls `onRuntimeConfigLoaded(config)`, before assemblies download, and `onRuntimeReady(api)`.
+Blazor's `beforeStart`/`afterStarted` don't run. Use it to add a stylesheet before the first frame:
+
+```js title="wwwroot/My.Library.lib.module.js"
+export function onRuntimeConfigLoaded() {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL('./my-library.css', import.meta.url).href;
+    document.head.appendChild(link);
+}
+```
+
+### MAUI resources in a library
+
+A library's own `MauiImage`, `MauiFont` and `MauiAsset` items are served from the app's root rather than `_content/`,
+so `Source="badge.png"` finds a library's image as it does on the other platforms, and a library's SVG images also
+answer to their `.png` name. Two files at the same path (the app's and a library's, or two libraries') stop the build
+with a static web assets conflict error. Rename one of them.
+
+`samples/SampleLibrary` in the repository is a multi-targeted library built this way, with TypeScript, CSS, an
+initializer and an image.
+
+## Migrating to 0.8.0
+
+The packages target `net11.0-browser` instead of `net11.0`, so a project on plain `net11.0` can no longer reference
+them.
+
+- **Web app:** change `<TargetFramework>net11.0</TargetFramework>` to `net11.0-browser`.
+- **`BROWSER`** now comes from the target framework, with `BROWSER1_0_OR_GREATER`; `WEB` is still defined. Code that
+  used `#if BROWSER` keeps working.
+- **`[assembly: SupportedOSPlatform("browser")]`** and `<SupportedPlatform Include="browser" />` aren't needed: the
+  target framework declares the platform. Remove them.
+- **Libraries** on `Microsoft.NET.Sdk.Razor` just for static web assets can switch to
+  `Microsoft.NET.Sdk.StaticWebAssets`, and replace hand-written `_content/...` paths with `MauiWebAssets` and
+  `WebAssets.ImportModuleAsync`. See [Shipping web assets from a library](#shipping-web-assets-from-a-library).
+- **A MAUI project (`UseMaui`) that also builds for the web** no longer gets the default `Resources/**` globs, since
+  MAUI projects list their resources themselves. Set `<EnableDefaultMauiResourceItems>true</EnableDefaultMauiResourceItems>`
+  to keep them.

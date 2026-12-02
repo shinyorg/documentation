@@ -12,6 +12,14 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2026-12-02",
+    title: "MAUI on the Web 0.8",
+    tag: "beta",
+    href: "/mauiplatforms/web/",
+    icon: "seti:html",
+    description: "<code>Platform.Maui.Web</code> 0.8 moves to the <code>net11.0-browser</code> target framework. The new <code>Platform.Maui.Web.Sdk</code> MSBuild SDK adds the browser to a MAUI single project as one more target framework, and <code>dotnet new maui-browser</code> starts one. Your <code>MauiSplashScreen</code> now shows while .NET loads, with <code>WebSplashScreen</code> to hold or hide it, and libraries ship JavaScript, TypeScript and CSS through <code>wwwroot/</code> static web assets with a generated <code>MauiWebAssets</code> class.",
+  },
+  {
     date: "2026-11-30",
     title: ".NET MAUI on the Web",
     href: "/mauiplatforms/web/",
