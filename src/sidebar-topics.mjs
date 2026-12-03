@@ -634,7 +634,7 @@ export const sidebarTopics = [
         label: 'Speech',
         jumpTo: true,
         items: [
-          { label: 'Getting Started', link: 'speech/', dateCreated: '2026-05-02', dateUpdated: '2026-05-02' },
+          { label: 'Getting Started', link: 'speech/', dateCreated: '2026-05-02', dateUpdated: '2026-12-03' },
           { label: 'Architecture', link: 'speech/architecture', dateCreated: '2026-06-09', dateUpdated: '2026-06-09' },
           { label: 'Emotion & Tone', link: 'speech/emotion', dateCreated: '2026-08-05', dateUpdated: '2026-08-05' },
           { label: 'Azure AI Speech', link: 'speech/azure', dateCreated: '2026-05-02', dateUpdated: '2026-05-02' },
@@ -642,11 +642,11 @@ export const sidebarTopics = [
           { label: 'OpenAI', link: 'speech/openai', dateCreated: '2026-05-11', dateUpdated: '2026-05-11' },
           { label: 'Typecast', link: 'speech/typecast', dateCreated: '2026-07-05', dateUpdated: '2026-07-05' },
           { label: 'Microsoft.Extensions.AI', link: 'speech/microsoft-ai', dateCreated: '2026-05-11', dateUpdated: '2026-05-11' },
-          { label: 'Whisper (Linux, On-Device)', link: 'speech/whisper', dateCreated: '2026-07-30', dateUpdated: '2026-07-30' },
+          { label: 'Whisper (On-Device)', link: 'speech/whisper', showNew: true, dateCreated: '2026-07-30', dateUpdated: '2026-12-03' },
           { label: 'Custom Provider', link: 'speech/custom-provider', dateCreated: '2026-05-02', dateUpdated: '2026-05-02' },
           { label: 'Try It In Blazor', link: 'speech/try-blazor', dateCreated: '2026-11-18', platform: 'blazor' },
           { label: 'Blazor Playground', link: 'https://shinyorg.github.io/speech/', attrs: { target: '_blank' } },
-          { label: 'Release Notes', link: 'speech/release-notes', dateCreated: '2026-05-02', dateUpdated: '2026-10-30' }
+          { label: 'Release Notes', link: 'speech/release-notes', dateCreated: '2026-05-02', dateUpdated: '2026-12-03' }
         ]
       },
       {

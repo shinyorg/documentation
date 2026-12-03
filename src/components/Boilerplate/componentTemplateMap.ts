@@ -207,6 +207,10 @@ export const componentTemplateMap: Record<string, TemplateParamRef[]> = {
         { kind: 'shinyapp', paramId: 'speechopenai' },
         { kind: 'shinyblazor', paramId: 'speechopenai' },
     ],
+    // Whisper.net has no browser runtime, so MAUI only
+    speechwhisper: [
+        { kind: 'shinyapp', paramId: 'speechwhisper' },
+    ],
     'aiconversation-openai': [
         { kind: 'shinyapp', paramId: 'aiconversation' },
         { kind: 'shinyapp', paramId: 'aichatclient', value: 'OpenAI' },

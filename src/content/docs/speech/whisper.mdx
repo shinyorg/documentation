@@ -1,205 +1,382 @@
 ---
-title: Whisper (Linux, On-Device)
+title: Whisper (On-Device)
 ---
 import NugetDownloads from '/src/components/NugetDownloads.astro';
 import PlatformSupport from '/src/components/PlatformSupport.astro';
 
 | | |
 |---------|---------|
-| Downloads | <NugetDownloads name="Shiny.Speech.Linux.Whisper" /> |
+| Downloads | <NugetDownloads name="Shiny.Speech.Whisper" /> |
 
-<PlatformSupport frameworks={["dotnet"]} os={["linux"]} />
+<PlatformSupport frameworks={["dotnet", "maui"]} os={["macos", "windows", "linux", "ios", "android"]} />
 
 ## Overview
 
-`Shiny.Speech.Linux.Whisper` runs OpenAI's **Whisper** locally through
+`Shiny.Speech.Whisper` runs OpenAI's **Whisper** locally through
 [whisper.cpp](https://github.com/ggerganov/whisper.cpp) (via
-[Whisper.net](https://github.com/sandrohanea/whisper.net)) — the closest thing Linux has to the
-native recognizers iOS, Android and Windows ship with.
+[Whisper.net](https://github.com/sandrohanea/whisper.net)) on macOS, Windows, Linux (including
+Raspberry Pi), iOS and Android.
 
-No cloud account. No API key. No network at runtime. No per-minute billing. It exists because Linux
-is the one platform in this library with **no OS speech engine to wrap**, so until now recognition
-there meant sending audio to somebody else's server.
+No cloud account. No API key. No network once the model is downloaded. No per-minute billing. And no
+dependency on the operating system's recognizer, so it works on a Mac with Dictation and Siri turned
+off, where Apple's recognizer refuses to start.
 
-Typical homes for it: Raspberry Pi voice appliances, kiosks, air-gapped machines, and anywhere
-privacy or connectivity rules out a cloud provider.
+One loaded model does two jobs:
 
-> **Speech-to-text only.** Whisper is a recognition model — there is no Whisper text-to-speech. Pair
-> it with a cloud TTS provider (Azure / OpenAI / ElevenLabs / Typecast) if you need speech output.
+- **Live recognition**: a normal `ISpeechToTextService`, so `ListenUntilSilence()`,
+  `StatementAfterKeyword()` and the rest of the library work unchanged.
+- **File transcription**: `IWhisperTranscriber` turns a recorded WAV file (voice notes, meetings)
+  into text with timestamped segments.
+
+> **Speech-to-text only.** Whisper is a recognition model; there is no Whisper text-to-speech. Pair
+> it with native or cloud TTS if you need speech output.
 
 ## Setup
 
 ```bash
-dotnet add package Shiny.Audio.Linux
-dotnet add package Shiny.Speech.Linux.Whisper
+dotnet add package Shiny.Speech.Whisper
+dotnet add package Shiny.Audio.Linux   # Linux only, for live recognition
 ```
 
 ```csharp
 using Shiny;
-using Shiny.Speech.Linux;
+using Shiny.Speech.Whisper;
 using Whisper.net.Ggml;
 
-// MUST come first — recognition consumes the mic through IAudioSource, and
-// Shiny.Audio registers no capture implementation on Linux.
+// Linux only: AddLinuxAudio() MUST come first. Live recognition reads the microphone through
+// IAudioSource; Shiny.Audio registers one on iOS, Mac Catalyst, macOS, Android and Windows,
+// but not on Linux.
 services.AddLinuxAudio();
 
-services.AddLinuxWhisperSpeechToText(GgmlType.BaseEn, QuantizationType.Q5_1);
-```
-
-Or with full control:
-
-```csharp
-services.AddLinuxWhisperSpeechToText(new WhisperConfig
+// Live ISpeechToTextService + file transcription
+services.AddWhisperSpeechToText(new WhisperConfig
 {
     ModelType = GgmlType.BaseEn,
-    Quantization = QuantizationType.Q5_1,
-    InitialPrompt = "Shiny, MAUI, Blazor",   // bias the decoder toward your vocabulary
-    SilenceRmsThreshold = 500                // VAD sensitivity
+    AutoDownloadModel = false,               // the app downloads the model from its own UI
+    InitialPrompt = "Shiny, MAUI, Blazor"    // bias the decoder toward your vocabulary
 });
 ```
 
-This registers a normal `ISpeechToTextService`, so everything else in the library works unchanged:
+If you only transcribe recordings, skip the microphone entirely:
+
+```csharp
+services.AddWhisperTranscriber(new WhisperConfig { ModelType = GgmlType.BaseEn });
+```
+
+Don't register both `AddSpeechToText()` (the OS recognizer) and `AddWhisperSpeechToText()`: both
+provide `ISpeechToTextService` and the last one registered wins.
+
+## Transcribing a file
+
+`TranscribeFileAsync` accepts WAV at **any sample rate and channel count**: 8, 16, 24 or 32-bit PCM
+and 32 or 64-bit float, including `WAVE_FORMAT_EXTENSIBLE`. It downmixes to mono and resamples to the
+16 kHz Whisper needs. Compressed audio (MP3, AAC) must be converted to WAV first.
+
+```csharp
+public class NotesViewModel(IWhisperTranscriber transcriber)
+{
+    public async Task Transcribe(string wavPath, CancellationToken ct)
+    {
+        var result = await transcriber.TranscribeFileAsync(wavPath, new WhisperTranscriptionOptions
+        {
+            Language = "auto",              // or "en", "de", ...
+            Translate = false,              // true: translate the speech to English
+            InitialPrompt = "Notcho, MAUI",
+            Progress = new Progress<double>(p => this.Progress = p),       // 0..1
+            SegmentReceived = segment => this.Partial += segment.Text + " " // text as it arrives
+        }, ct);
+
+        this.Text = result.Text;
+        foreach (var segment in result.Segments)
+            Console.WriteLine($"[{segment.Start:mm\\:ss} - {segment.End:mm\\:ss}] {segment.Text}");
+    }
+}
+```
+
+`WhisperTranscription` carries `Text`, `Segments` (start, end, text, probability), the `Language`
+Whisper used (detected when `"auto"`), the `AudioDuration` and the `ProcessingTime`. Cancelling the
+token stops decoding. `FilterNonSpeechAnnotations` (on by default) removes `[BLANK_AUDIO]` and
+`(music)` style annotations, exactly as live recognition does.
+
+Also available: `TranscribeAsync(Stream wav, ...)` and `TranscribeSamplesAsync(ReadOnlyMemory<float>)`
+for 16 kHz mono samples. `WhisperAudio.ReadWav`, `FromPcm16` and `Resample` do the conversion if you
+need it yourself.
+
+## Live recognition
 
 ```csharp
 var stt = provider.GetRequiredService<ISpeechToTextService>();
-
 var text = await stt.ListenUntilSilence();
-
-// keyword/wake-word helpers work too
 var command = await stt.StatementAfterKeyword(["computer"]);
 ```
 
-Registration is a **no-op off Linux**, so it is safe to leave in shared startup code.
+Whisper is a **batch model with a 30-second window**, not a streaming recognizer. The provider runs
+voice activity detection over the PCM mic stream and turns each speech→silence segment into one
+inference pass and one result, so **there are no partial results**: every `SpeechRecognitionResult`
+has `IsFinal = true`. Tune the segmentation with `SilenceRmsThreshold` (raise it in noisy rooms),
+`MinUtteranceDurationMs` and `MaxUtteranceDurationMs`.
 
-## Preloading the model
+## Models
 
-The ggml model is downloaded from Hugging Face on first use and cached in
-`~/.local/share/shiny.speech/whisper`. That first call costs a download (75 MB – 466 MB depending on
-size) plus several seconds of model load. Call `PrepareAsync()` at startup so the user's first
-utterance doesn't pay for it:
+Whisper needs a model file (a ggml `.bin`) on the device. `WhisperModels.All` is a catalog you can
+bind straight to a picker:
+
+| Property | |
+|---|---|
+| `DisplayName` | `"Base (English)"` |
+| `FileName` | `ggml-base.en.bin` |
+| `DownloadUri` | Direct Hugging Face URL of the file |
+| `SizeBytes` / `SizeDisplay` | Exact size (`147964211`) / `"148 MB"` |
+| `Sha256` | The file's SHA-256, as published by Hugging Face |
+| `IsEnglishOnly`, `IsQuantized` | |
+| `Speed`, `Accuracy` | Relative, 1 to 5 |
+| `GoodFor` | One line on where it fits |
 
 ```csharp
-var stt = (WhisperSpeechToTextProvider)host.Services.GetRequiredService<ISpeechToTextProvider>();
-await stt.PrepareAsync();
+var model = WhisperModels.GetRecommended(englishOnly: true); // for this device
+var exact = WhisperModels.Find(GgmlType.Small, QuantizationType.Q5_1);
 ```
 
-Set `AutoDownloadModel = false` to require a pre-provisioned model instead — a missing file then
-throws rather than pulling hundreds of megabytes. Set `HF_TOKEN` in the environment if you hit
-Hugging Face rate limiting.
+### The catalog
 
-## How recognition works
+| Model | Download | Good for |
+|---|---|---|
+| Tiny / Tiny (English) | 78 MB | Fastest; short commands, slow hardware |
+| Tiny, compact (Q5_1) | 32 MB | The smallest download; Raspberry Pi 3/4, phones short on storage |
+| **Base / Base (English)** | 148 MB | **The everyday default on a desktop or laptop**: voice notes and dictation |
+| Base, compact (Q5_1) | 60 MB | Base's accuracy at a phone-friendly size |
+| Small / Small (English) | 488 MB | Noticeably better accuracy and languages; a recent desktop |
+| Small, compact (Q5_1) | 190 MB | Small's accuracy at under half the download |
+| Medium / Medium (English) | 1.5 GB | High accuracy; a fast desktop or a GPU |
+| Medium, compact (Q5_0) | 539 MB | Medium at a third of the download |
+| Large v3 Turbo | 1.6 GB | Near-Large accuracy, several times faster than Large; Apple silicon or a GPU |
+| Large v3 Turbo, compact (Q5_0) | 574 MB | The best accuracy per megabyte |
+| Large v3 / compact (Q5_0) | 3.1 GB / 1.1 GB | The most accurate; workstations and servers |
 
-Whisper is a **batch model with a 30-second window**, not a streaming recognizer. The provider runs
-client-side voice activity detection over the PCM mic stream and turns each speech→silence segment
-into one inference pass and one result — the same shape as the ElevenLabs Scribe provider.
+The **English** variants (`TinyEn`, `BaseEn`, `SmallEn`, `MediumEn`) are more accurate than the
+multilingual model of the same size, but cannot transcribe other languages or translate. **Compact**
+(quantized) files are smaller and faster for a small accuracy cost. Any other `GgmlType` /
+`QuantizationType` pair can still be configured; it downloads from the Whisper.net repository without
+size or hash checks.
 
-That means **there are no partial results**: every `SpeechRecognitionResult` has `IsFinal = true`.
-The session runs continuously until you `Stop()`.
+### Recommendations
 
-Tune the segmentation with `SilenceRmsThreshold` (raise it in noisy rooms, lower it for quiet
-speakers), `MinUtteranceDurationMs` and `MaxUtteranceDurationMs`.
+`WhisperModels.GetRecommended(deviceClass, englishOnly)`:
 
-## Choosing a model
+| Device class | Recommended | Why |
+|---|---|---|
+| `Desktop` (Mac, Windows, Linux PC) | `Base` / `BaseEn`, 148 MB | Many times faster than realtime on any recent machine; good enough for voice notes |
+| `Mobile` (iOS, Android) | `Base` / `BaseEn` Q5_1, 60 MB | Base's accuracy at a phone-friendly download |
+| `SingleBoardComputer` (Raspberry Pi) | `Tiny` / `TinyEn` Q5_1, 32 MB | Comfortably faster than realtime on a Pi 4 |
 
-| Model | Size | Where it fits |
-|-------|------|---------------|
-| `Tiny` / `TinyEn` | ~75 MB | Comfortably faster than realtime on a Pi 4 |
-| `Base` / `BaseEn` | ~142 MB | The sweet spot on a Pi 4/5 for short commands |
-| `Small` / `SmallEn` | ~466 MB | Around or below realtime on a Pi 5; fine on x64 |
-| `Medium`, `LargeV3`, `LargeV3Turbo` | 1.5 GB+ | Desktop / server class only |
+`GetRecommended(englishOnly)` without a device class uses `WhisperModels.CurrentDeviceClass`: iOS and
+Android are mobile, Linux on ARM with four cores or fewer is a single-board computer, anything else is
+a desktop. Offer Small or Large v3 Turbo as an "accuracy" option on Apple silicon.
 
-The `*En` variants are English-only and noticeably more accurate than the multilingual model of the
-same size when you only need English. `Quantization` (e.g. `Q5_1`) makes models substantially smaller
-and faster for a modest accuracy cost — usually the right trade on ARM boards.
+## Downloading models
 
-On constrained hardware this suits **push-to-talk** and **wake-word-then-command** far better than
-continuous dictation.
+### Built-in download with progress
 
-## Configuration
+`IWhisperModelStore` (registered by both `Add...` calls) downloads into the model cache with progress
+and cancellation:
 
 ```csharp
-public record WhisperConfig
+public class ModelsViewModel(IWhisperModelStore store, WhisperFactoryCache models, WhisperConfig config)
 {
-    // Model
-    public GgmlType ModelType { get; set; } = GgmlType.Base;
-    public QuantizationType Quantization { get; set; } = QuantizationType.NoQuantization;
-    public string? ModelPath { get; set; }
-    public string? ModelDirectory { get; set; }
-    public bool AutoDownloadModel { get; set; } = true;
+    public async Task Download(WhisperModelInfo model, CancellationToken ct)
+    {
+        await store.DownloadAsync(model, new Progress<WhisperDownloadProgress>(p =>
+        {
+            this.Fraction = p.Fraction ?? 0;                                   // 0..1
+            this.Status = $"{p.BytesDownloaded / 1_000_000} of {p.TotalBytes / 1_000_000} MB";
+        }), ct);
 
-    // Inference
-    public int? Threads { get; set; }
-    public bool UseGpu { get; set; }
-    public string Language { get; set; } = "auto";
-    public bool Translate { get; set; }
-    public string? InitialPrompt { get; set; }
-    public bool CarryContextBetweenUtterances { get; set; }
-    public float NoSpeechThreshold { get; set; } = 0.6f;
-    public bool FilterNonSpeechAnnotations { get; set; } = true;
+        config.ModelType = model.Type;          // make it the active model
+        config.Quantization = model.Quantization;
+        await models.PrepareAsync();            // load it now, not on the first transcription
+    }
 
-    // Voice activity detection
-    public int SilenceRmsThreshold { get; set; } = 500;
-    public int MinUtteranceDurationMs { get; set; } = 300;
-    public int MaxUtteranceDurationMs { get; set; } = 30_000;
-    public TimeSpan TranscriptionTimeout { get; set; } = TimeSpan.FromMinutes(5);
+    public bool IsDownloaded(WhisperModelInfo model) => store.IsDownloaded(model);
+    public void Remove(WhisperModelInfo model) => store.Delete(model);
 }
 ```
+
+The file is written to a temporary name and moved into place only after its **size and SHA-256** check
+out, so a cancelled or failed download never leaves a file that looks complete. Set `HF_TOKEN` in the
+environment if you hit Hugging Face rate limits, or `WhisperConfig.ModelDownloadBaseUri` to download
+from your own mirror.
+
+With `AutoDownloadModel = true` (the default) a missing model downloads silently on first use. Apps
+with UI should set it to `false` and download from a screen like the one above; a missing model then
+throws `FileNotFoundException` with a clear message.
+
+### Bring your own downloader
+
+Apps that already have a downloader (resumable or background transfers such as Shiny's HTTP
+transfers) only need the URL and the destination:
+
+```csharp
+var model = WhisperModels.GetRecommended(englishOnly: true);
+var path = store.GetModelPath(model);       // cache directory + model.FileName
+
+if (!store.IsDownloaded(model))
+{
+    // your downloader: GET model.DownloadUri -> path (write to a temp name, then move)
+    await myDownloader.DownloadAsync(model.DownloadUri, path, expectedBytes: model.SizeBytes);
+}
+
+// optional: full integrity check against model.Sha256 (reads the whole file)
+var ok = await store.VerifyAsync(model);
+
+config.ModelType = model.Type;
+config.Quantization = model.Quantization;
+await models.PrepareAsync();
+```
+
+`IsDownloaded` (and the loader) only accept a file with the catalog's **exact size** that starts with
+the **ggml header**. A partial download or a saved HTML error page reports `WrongSize` / `NotAModel`
+from `GetFileState(model)` and is never handed to native code. `WhisperConfig.ModelPath` can point at
+a file anywhere; a file named after a catalog model is held to its size, any other name (a fine-tuned
+model) only needs the header.
+
+## Where models are stored
+
+| OS | Default directory |
+|---|---|
+| macOS | `~/Library/Application Support/shiny.speech/whisper` (inside the app container when sandboxed) |
+| Windows | `%LOCALAPPDATA%\shiny.speech\whisper` |
+| Linux | `$XDG_DATA_HOME/shiny.speech/whisper`, usually `~/.local/share/shiny.speech/whisper` |
+| iOS, Mac Catalyst, Android | The app's private local data folder |
+
+Set `WhisperConfig.ModelDirectory` to use another folder. `WhisperModelStore.DefaultModelDirectory`
+returns the default.
+
+## Guidance for your users
+
+Text you can adapt for an app's model screen or help page:
+
+> **Offline speech recognition**
+>
+> Transcription runs entirely on this device using OpenAI's Whisper model. Your recordings are never
+> uploaded: audio stays on your device, and transcription works without an internet connection.
+>
+> **Pick a model.** The model is a one-time download. Bigger models are more accurate but slower and
+> take more space.
+>
+> - **Base** (148 MB): recommended. Fast and accurate enough for voice notes and dictation.
+> - **Tiny** (78 MB): fastest and smallest, less accurate. For older or slower computers.
+> - **Small** (488 MB): more accurate, especially with accents, names and other languages. Slower.
+> - **Large v3 Turbo** (1.6 GB): the most accurate here; best on Apple silicon Macs or computers with
+>   a graphics card.
+>
+> The **English** versions are more accurate if you only speak English. The standard versions
+> understand about 100 languages and can translate them to English.
+>
+> **Internet** is only needed to download a model. After that, everything works offline.
+>
+> **Storage.** Models are saved in `~/Library/Application Support/shiny.speech/whisper` on a Mac,
+> `%LOCALAPPDATA%\shiny.speech\whisper` on Windows and `~/.local/share/shiny.speech/whisper` on Linux.
+> Remove a model from this screen at any time to free the space; you can download it again later.
+>
+> **Licences.** The Whisper model and code are by OpenAI under the MIT licence. whisper.cpp
+> (Georgi Gerganov and contributors) and Whisper.net (Sandro Hanea) are also MIT licensed. Models are
+> downloaded from Hugging Face.
+
+Removing a model in code: `store.Delete(model)`, or delete the file from the directory above.
+`store.GetDownloadedModels()` lists the catalog models that are on disk.
+
+## Loading and performance
+
+`WhisperFactoryCache` keeps **one loaded model per process**, shared by live recognition and file
+transcription. It reads the model from `WhisperConfig` on every load, so changing `ModelType` /
+`Quantization` switches models at the next transcription. Call `PrepareAsync()` at startup or after
+the user picks a model so the first transcription doesn't pay for the load, and `Unload()` to free the
+memory.
+
+Measured on an Apple silicon Mac with the Tiny model and a 2.5 second clip: about 55 ms to transcribe
+with Metal and 120 ms on the CPU, after a model load of around 100 ms. The very first load on a
+machine takes several seconds while the Metal backend initializes.
+
+### Native runtimes
+
+The bundled `Whisper.net.Runtime` package carries natives for:
+
+| OS | Runtimes | Acceleration |
+|---|---|---|
+| macOS | `osx-arm64`, `osx-x64` | **Metal** on Apple silicon (built in), Accelerate |
+| Windows | `win-x64`, `win-x86`, `win-arm64` | CPU (AVX2) |
+| Linux | `linux-x64`, `linux-arm64`, `linux-arm` | CPU (AVX2 / NEON) |
+| iOS, Mac Catalyst | device and simulator (static libraries) | Metal on iOS devices, Accelerate |
+| Android | `arm64-v8a`, `x86`, `x86_64` | CPU |
+
+`UseGpu` is `true` by default; on Apple silicon that means Metal. For other accelerators add a runtime
+package to the **app** alongside this one, and Whisper.net's loader picks the best one present:
+
+| Package | Platform |
+|---|---|
+| `Whisper.net.Runtime.Cuda` / `.Cuda12` | NVIDIA GPUs on Windows x64 and Linux x64 |
+| `Whisper.net.Runtime.Vulkan` | Windows x64 |
+| `Whisper.net.Runtime.CoreML` | Apple Neural Engine (also needs the model's CoreML encoder next to the `.bin`) |
+| `Whisper.net.Runtime.OpenVino` | Intel CPUs and GPUs on Windows x64 and Linux x64 |
+| `Whisper.net.Runtime.NoAvx` | x86/x64 CPUs without AVX, AVX2, FMA and F16C |
+
+`WhisperFactoryCache.LoadedRuntime` (`Cpu`, `Cuda`, `CoreML`...) and `RuntimeInfo` (for example
+`MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1 ...`) show what loaded.
+
+### Requirements
+
+- **Linux:** `libstdc++6` and glibc 2.31+ (Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bullseye+).
+- **Windows:** Windows 11 or Server 2022+, and the Visual C++ 2022 redistributable.
+- **x86/x64:** the CPU must support AVX, AVX2, FMA and F16C, or add `Whisper.net.Runtime.NoAvx`.
+- Publishing with an explicit RID (`dotnet publish -r osx-arm64`) copies only the natives you need.
+
+## Configuration
 
 | Property | Description | Default |
 |----------|-------------|---------|
 | `ModelType` | Which ggml model to run | `Base` |
-| `Quantization` | Quantization of the downloaded model | `NoQuantization` |
+| `Quantization` | Quantization of the model file | `NoQuantization` |
 | `ModelPath` | Explicit path to a `.bin` model file | *(cache path)* |
-| `ModelDirectory` | Model cache directory | `~/.local/share/shiny.speech/whisper` |
-| `AutoDownloadModel` | Download from Hugging Face when missing | `true` |
+| `ModelDirectory` | Model cache directory | *(per OS, above)* |
+| `AutoDownloadModel` | Download on first use when missing | `true` |
+| `ModelDownloadBaseUri` | Mirror serving the same file names | `null` (Hugging Face) |
 | `Threads` | Inference threads | `min(ProcessorCount - 1, 4)` |
-| `UseGpu` | Request a GPU runtime (needs a GPU runtime package) | `false` |
-| `Language` | BCP-47 code, or `"auto"` to detect | `"auto"` |
+| `UseGpu` | Use a GPU backend when the runtime has one (Metal on Apple silicon) | `true` |
+| `Language` | Language code, or `"auto"` to detect | `"auto"` |
 | `Translate` | Translate to English rather than transcribe | `false` |
 | `InitialPrompt` | Bias the decoder toward domain vocabulary | `null` |
-| `CarryContextBetweenUtterances` | Feed the previous utterance in as context | `false` |
+| `CarryContextBetweenUtterances` | Live: feed the previous utterance in as context | `false` |
 | `NoSpeechThreshold` | Drop segments Whisper marks as non-speech | `0.6` |
 | `FilterNonSpeechAnnotations` | Strip `[BLANK_AUDIO]` / `(wind blowing)` / `♪` | `true` |
-| `SilenceRmsThreshold` | VAD energy threshold (0–32767) | `500` |
-| `MinUtteranceDurationMs` | Ignore speech shorter than this | `300` |
-| `MaxUtteranceDurationMs` | Force-flush a non-stop speaker | `30000` |
-| `TranscriptionTimeout` | Ceiling on one inference pass | `5 min` |
+| `SilenceRmsThreshold` | Live VAD energy threshold (0–32767) | `500` |
+| `MinUtteranceDurationMs` | Live: ignore speech shorter than this | `300` |
+| `MaxUtteranceDurationMs` | Live: force-flush a non-stop speaker | `30000` |
+| `TranscriptionTimeout` | Live: ceiling on one inference pass | `5 min` |
 
-`SpeechRecognitionOptions.Culture` overrides `Language` per session.
+`SpeechRecognitionOptions.Culture` overrides `Language` for a live session;
+`WhisperTranscriptionOptions` overrides `Language`, `Translate`, `InitialPrompt` and
+`FilterNonSpeechAnnotations` per file.
 
-### Hallucination guards
+## Migrating from Shiny.Speech.Linux.Whisper
 
-Whisper famously invents text for silence and background noise, emitting annotations like
-`[BLANK_AUDIO]` or `(wind blowing)`. Two defaults handle this:
-
-- `FilterNonSpeechAnnotations` strips bracketed annotations and discards results that filter down to
-  nothing — without it, an open mic in a quiet room periodically "recognizes" `[BLANK_AUDIO]`.
-- `CarryContextBetweenUtterances` is **off**, so one bad transcription can't poison everything after
-  it via Whisper's well-known repetition loops. Turn it on for dictation continuity if you want it.
-
-## Requirements
-
-Supported on **all mainstream Linux, not just Raspberry Pi** — `linux-x64`, `linux-arm64` and
-`linux-arm` natives all ship.
-
-- `libstdc++6` and **glibc 2.31+** — Debian 11+, Ubuntu 20.04+, Raspberry Pi OS Bullseye+
-- On **x86/x64 the CPU must support AVX, AVX2, FMA and F16C**. Older CPUs need an added
-  `Whisper.net.Runtime.NoAvx` package reference; Whisper.net's native loader picks it up
-  automatically. ARM has no such requirement.
-- Publishing with an explicit RID (`dotnet publish -r linux-arm64`) copies only the natives you need,
-  instead of every platform Whisper.net supports.
-
-### GPU
-
-GPU acceleration is opt-in. Add `Whisper.net.Runtime.Cuda` (or `.Vulkan`) alongside this package and
-set `UseGpu = true` — the CPU runtime bundled here ignores the flag.
-
-## Adding text-to-speech
-
-Whisper is recognition only. For a full voice loop on Linux, pair it with a cloud TTS provider:
+`Shiny.Speech.Linux.Whisper` has been **removed**; this package replaces it on Linux and everywhere
+else. Swap the package reference, the namespace and the registration call:
 
 ```csharp
-services.AddLinuxAudio();
-services.AddLinuxWhisperSpeechToText(GgmlType.BaseEn);      // offline STT
-services.AddCloudTextToSpeech<AzureTextToSpeechProvider>(); // cloud TTS
+// before (Shiny.Speech.Linux.Whisper)
+using Shiny.Speech.Linux;
+services.AddLinuxWhisperSpeechToText(GgmlType.BaseEn, QuantizationType.Q5_1);
+
+// after (Shiny.Speech.Whisper)
+using Shiny.Speech.Whisper;
+services.AddWhisperSpeechToText(GgmlType.BaseEn, QuantizationType.Q5_1);
 ```
+
+- `WhisperConfig` has the same properties, plus `ModelDownloadBaseUri`. `UseGpu` now defaults to
+  `true` (it only matters with a GPU runtime on Linux).
+- `AddLinuxWhisperSpeechToText` did nothing off Linux; `AddWhisperSpeechToText` registers on every
+  OS, so guard it with `OperatingSystem.IsLinux()` if you relied on that.
+- `WhisperModelResolver` is replaced by `WhisperModels.GetFileName` and `IWhisperModelStore`
+  (`ResolveAsync`, `DownloadAsync`, `Delete`).
+- Model caches are compatible: on Linux both use `~/.local/share/shiny.speech/whisper`, so nothing is
+  downloaded again.

@@ -22,8 +22,8 @@ export const VERSIONS = {
     shinySerialization: '6.0.2',
     shinyContactStore: '7.2.0',
     shinyCalendar: '7.2.0',
-    shinySpeech: '3.1.0-beta-0002',
-    shinyAiConversation: '3.1.0-beta-0002',
+    shinySpeech: '4.0.0-beta.1',
+    shinyAiConversation: '4.0.0-beta.1',
     shinyMusic: '4.1.0',
     shinyHealth: '2.1.0',
     shinyDocumentDb: '15.0.0',
@@ -394,6 +394,9 @@ const MAUI_PARAMS: TemplateParam[] = [
     { id: 'speechopenai', label: 'OpenAI Speech', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinySpeech,
         description: 'OpenAI Whisper STT & TTS provider for Shiny.Speech (pulls in Speech) https://shinylib.net/speech/openai/' },
+    { id: 'speechwhisper', label: 'Whisper (On-Device STT)', type: 'bool', defaultValue: false, category: 'services',
+        version: VERSIONS.shinySpeech,
+        description: 'Offline, on-device speech-to-text with Whisper - no cloud account (Shiny.Speech.Whisper, pulls in Speech) https://shinylib.net/speech/whisper/' },
     { id: 'audio', label: 'Audio', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinySpeech,
         description: 'Microphone capture, playback, WAV recording, mic monitor & audio routes (Shiny.Audio) https://shinylib.net/audio/' },
@@ -706,7 +709,7 @@ function computeMauiSymbols(state: TemplateState): Record<string, boolean | stri
     s.themematerial = s.shinytheme === 'Material';
     s.themeocean = s.shinytheme === 'Ocean';
     s.themeterminal = s.shinytheme === 'Terminal';
-    s.useshinyspeech = !!(s.shinyspeech || s.aiconversation || s.speechazure || s.speechelevenlabs || s.speechtypecast || s.speechopenai);
+    s.useshinyspeech = !!(s.shinyspeech || s.aiconversation || s.speechazure || s.speechelevenlabs || s.speechtypecast || s.speechopenai || s.speechwhisper);
     s.aichatopenai = !!s.aiconversation && s.aichatclient === 'OpenAI';
     s.aichatcopilot = !!s.aiconversation && s.aichatclient === 'GitHub Copilot';
     s.useaichatui = !!(s.aiconversation && s.aichatui);
@@ -1191,7 +1194,7 @@ const BLAZOR_PARAMS: TemplateParam[] = [
 function computeBlazorSymbols(state: TemplateState): Record<string, boolean | string> {
     const s = { ...state } as Record<string, boolean | string>;
     // AI Conversation and the cloud providers pull in Speech automatically.
-    s.useshinyspeech = !!(s.shinyspeech || s.aiconversation || s.speechazure || s.speechelevenlabs || s.speechtypecast || s.speechopenai);
+    s.useshinyspeech = !!(s.shinyspeech || s.aiconversation || s.speechazure || s.speechelevenlabs || s.speechtypecast || s.speechopenai || s.speechwhisper);
     s.shinyspeech = !!s.useshinyspeech;
     s.aichatopenai = !!s.aiconversation && s.aichatclient === 'OpenAI';
     s.themeaurora = s.shinytheme === 'Aurora';

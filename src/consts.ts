@@ -1897,6 +1897,13 @@ export const ShinyComponents: ShinyComponent[] = [
         "version": VERSIONS.shinySpeech
     },
     {
+        "id": "speechwhisper",
+        "nuget": "Shiny.Speech.Whisper",
+        "description": "Speech - Whisper (on-device STT)",
+        "category": "intelligence",
+        "version": VERSIONS.shinySpeech
+    },
+    {
         // Adapts whichever ISpeechToText / ITextToSpeech is registered to Microsoft.Extensions.AI's
         // ISpeechToTextClient / ITextToSpeechClient.
         "id": "speechmicrosoftai",
