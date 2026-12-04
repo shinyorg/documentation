@@ -1742,6 +1742,17 @@ export const ShinyComponents: ShinyComponent[] = [
         "version": VERSIONS.shinyClient
     },
     {
+        // AirPlay audio send & receive. One package everywhere; Linux uses the net11.0 build.
+        "id": "airplay",
+        "nuget": "Shiny.AirPlay",
+        "linuxNuget": "Shiny.AirPlay",
+        "macOsSupported": true,
+        "foregroundService": true,
+        "description": "AirPlay (audio send & receive)",
+        "category": "hardware",
+        "version": VERSIONS.shinyClient
+    },
+    {
         "id": "agesignals",
         "nuget": "Shiny.AgeSignals",
         "description": "Age Signals",

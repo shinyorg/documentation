@@ -171,6 +171,7 @@ export const componentTemplateMap: Record<string, TemplateParamRef[]> = {
     'inapppurchases-server': [{ kind: 'shinyaspnet', paramId: 'inapppurchasesserver' }],
     calldirectory: [{ kind: 'shinyapp', paramId: 'calldirectory' }],
     vpn: [{ kind: 'shinyapp', paramId: 'vpn' }],
+    airplay: [{ kind: 'shinyapp', paramId: 'airplay' }],
     agesignals: [{ kind: 'shinyapp', paramId: 'agesignals' }],
     biometrics: [{ kind: 'shinyapp', paramId: 'biometrics' }],
     nfc: [{ kind: 'shinyapp', paramId: 'nfc' }],
