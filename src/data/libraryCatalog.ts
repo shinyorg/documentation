@@ -353,6 +353,20 @@ export const categories: CategoryCopy[] = [
                 os: ['android', 'ios', 'linux', 'macos'],
             },
             {
+                label: 'AirPlay',
+                tagline: 'Stream audio to AirPlay speakers, or become one',
+                summary: 'Find AirPlay speakers, Apple TVs, HomePods and Macs, stream your own audio or everything the device is playing to them, and turn Android, macOS, Windows or Linux into an AirPlay speaker.',
+                highlights: [
+                    'AirPlay 1 and AirPlay 2 audio, with HomeKit pairing',
+                    "Stream the whole device's audio",
+                    'Act as an AirPlay speaker',
+                    'iOS, Android, Mac Catalyst, macOS, Windows and Linux',
+                ],
+                packages: ['Shiny.AirPlay'],
+                frameworks: ['maui', 'dotnet'],
+                os: ['android', 'ios', 'windows', 'linux', 'macos'],
+            },
+            {
                 label: 'Wearables',
                 tagline: 'Talk to your Apple Watch or Wear OS companion app',
                 summary: 'One API over WatchConnectivity and the Wear OS Data Layer: live messages with replies, shared context, queued transfers and files, delivered to a delegate even when the app is in the background.',

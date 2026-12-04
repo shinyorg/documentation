@@ -412,6 +412,16 @@ export const sidebarTopics = [
         ]
       },
       {
+        label: 'AirPlay',
+        jumpTo: true,
+        dateUpdated: '2026-12-03',
+        items: [
+          { label: 'Getting Started', link: 'client/airplay/', showNew: true, dateCreated: '2026-12-03', dateUpdated: '2026-12-03' },
+          { label: 'Platform Setup', link: 'client/airplay/platform', showNew: true, dateCreated: '2026-12-03', dateUpdated: '2026-12-03' },
+          { label: 'Release Notes', link: 'client/release-notes', dateCreated: '2023-07-06', dateUpdated: '2023-07-06' }
+        ]
+      },
+      {
         label: 'Wearables',
         jumpTo: true,
         dateUpdated: '2026-09-19',
