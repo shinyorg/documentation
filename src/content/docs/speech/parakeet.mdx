@@ -1,0 +1,128 @@
+---
+title: Parakeet (On-Device)
+---
+import NugetDownloads from '/src/components/NugetDownloads.astro';
+import PlatformSupport from '/src/components/PlatformSupport.astro';
+
+| | |
+|---------|---------|
+| Downloads | <NugetDownloads name="Shiny.Speech.Parakeet" /> |
+
+<PlatformSupport frameworks={["dotnet", "maui"]} os={["macos", "windows", "linux", "android"]} />
+
+## Overview
+
+`Shiny.Speech.Parakeet` runs NVIDIA's **Parakeet TDT 0.6B** on the device through
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), on macOS, Windows, Linux and Android.
+
+Like [Whisper](/speech/whisper), it needs no cloud account, no API key, no network once the model is downloaded and
+no operating system recognizer. What it adds is speed: on an Apple silicon Mac (CPU, 4 threads), 34 seconds of speech
+are transcribed in under a second, and the model loads in about one. That's the difference between dictation that
+feels instant and dictation you wait for, which makes Parakeet the engine for **push to talk**: keep the audio while
+a key is held, and transcribe it when it's let go.
+
+The text comes back with punctuation and capitals.
+
+| | Parakeet | Whisper |
+|---|---|---|
+| Speed | 34 s of speech in under 1 s (Apple silicon CPU) | Several seconds with Large v3 Turbo |
+| Languages | 25 European (v3) or English (v2) | 99 |
+| Download | About 670 MB | 75 MB to 1.6 GB |
+| Platforms | macOS, Windows, Linux, Android | macOS, Windows, Linux, iOS, Android |
+| Weights | CC-BY-4.0 (credit NVIDIA) | MIT |
+
+There is no iOS runtime for sherpa-onnx; use Whisper or the native recognizer there.
+
+## Setup
+
+```csharp
+using Shiny;
+using Shiny.Speech.Parakeet;
+
+// Push to talk and files: no microphone of its own.
+builder.Services.AddParakeetTranscriber(new ParakeetConfig
+{
+    Model = ParakeetModel.TdtV3,
+    AutoDownloadModel = false    // the app downloads the model from its own UI
+});
+
+// Or live recognition as an ISpeechToTextService: one final result per utterance, split on pauses.
+// On Linux call AddLinuxAudio() first.
+builder.Services.AddParakeetSpeechToText(ParakeetModel.TdtV2English);
+```
+
+## Push to talk
+
+```csharp
+public class Dictation(ParakeetRecognizerCache cache, IParakeetTranscriber transcriber)
+{
+    // When the feature is turned on (or the key is first pressed): load the model, about a second.
+    public Task Prepare() => cache.PrepareAsync();
+
+    // The key came up: the 16 kHz, 16-bit mono PCM captured while it was held.
+    public async Task<string> Released(byte[] pcm, CancellationToken ct)
+    {
+        var result = await transcriber.TranscribePcm16Async(pcm, sampleRate: 16000, cancellationToken: ct);
+        return result.Text;      // "Remember to buy milk and eggs on the way home."
+    }
+}
+```
+
+`TranscribeFileAsync` takes a WAV file of any sample rate and channel count (8/16/24/32-bit PCM or float), and
+`TranscribeSamplesAsync` takes float samples; both are resampled to 16 kHz as needed.
+
+## Models
+
+| Model | Languages | Size |
+|---|---|---|
+| `ParakeetModels.TdtV3` | 25 European languages, detected automatically: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian | About 670 MB |
+| `ParakeetModels.TdtV2English` | English only, slightly more accurate in English than v3 | About 660 MB |
+
+Both are sherpa-onnx's int8 exports on Hugging Face, four files each (encoder, decoder, joiner and tokens), pinned to
+a revision with every file's size and SHA-256. `ParakeetModels.GetRecommended(englishOnly)` picks one, and
+`ParakeetModels.ForLanguage("fr")` returns null for a language no Parakeet model transcribes.
+
+## Downloading models
+
+```csharp
+var model = ParakeetModels.GetRecommended(englishOnly: false);
+if (!store.IsDownloaded(model))       // IParakeetModelStore
+{
+    await store.DownloadAsync(model, new Progress<ParakeetDownloadProgress>(p =>
+        Status = $"{p.File}: {p.Fraction:P0}"), ct);
+}
+```
+
+Each file is written to a temporary name and moved into place only once its size and SHA-256 check out, and files
+already there are kept, so a download that stops picks up from the files it finished. `store.GetState(model)` is
+`Missing`, `Partial` or `Ready`; `store.Delete(model)` removes the folder.
+
+**Bring your own downloader:** put each of `model.Files` in `store.GetModelDirectory(model)` under its name, from
+`model.GetDownloadUri(file)`. A model folder of your own goes in `ParakeetConfig.ModelPath`.
+
+Models are kept in `~/Library/Application Support/shiny.speech/parakeet` (macOS), `%LOCALAPPDATA%\shiny.speech\parakeet`
+(Windows), `$XDG_DATA_HOME/shiny.speech/parakeet` (Linux) or the app's private folder (Android); change it with
+`ParakeetConfig.ModelDirectory`.
+
+## Memory and performance
+
+- The loaded model takes about **2 GB** of memory. `ParakeetRecognizerCache` lets it go after
+  `ParakeetConfig.UnloadAfter` of no use (10 minutes by default; null keeps it loaded) and loads it again, in about a
+  second, the next time it's needed.
+- Transcriptions run one at a time on the shared model.
+- `Threads` defaults to 4 at most: on Apple silicon more threads was slower, not faster.
+- `Provider` stays `"cpu"`: onnxruntime's CoreML provider was slower and used several times the memory.
+
+## Configuration
+
+| Property | Default | |
+|---|---|---|
+| `Model` | `TdtV3` | Which catalog model |
+| `ModelPath` | null | A folder of your own with the four files |
+| `ModelDirectory` | per OS | Where catalog models are kept |
+| `AutoDownloadModel` | true | Download on first use; false throws `FileNotFoundException` instead |
+| `Threads` | min(cores − 1, 4) | Inference threads |
+| `Provider` | `"cpu"` | onnxruntime execution provider |
+| `UnloadAfter` | 10 minutes | Let the model go when idle |
+| `SilenceRmsThreshold`, `MinUtteranceDurationMs`, `MaxUtteranceDurationMs` | 500, 300 ms, 60 s | Live recognition's pause splitting |
+| `TranscriptionTimeout` | 5 minutes | Longest one transcription may take |
