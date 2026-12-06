@@ -1483,6 +1483,7 @@ export const sidebarTopics = [
         dateUpdated: '2026-08-14',
         items:[
           { label: 'Walkthrough', link: 'controls/walkthrough/', dateCreated: '2026-08-14', dateUpdated: '2026-08-14', jumpTo: true },
+          { label: 'Desktop Walkthrough', link: 'controls/desktop-walkthrough/', dateCreated: '2026-12-06', dateUpdated: '2026-12-06', jumpTo: true },
           { label: 'Tooltip', link: 'controls/tooltip/', dateCreated: '2026-08-14', dateUpdated: '2026-08-14' },
           { label: 'Try It In Blazor', link: 'controls/try-blazor/guidance', dateCreated: '2026-11-18', platform: 'blazor' },
         ]
