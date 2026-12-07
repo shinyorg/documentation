@@ -56,6 +56,13 @@ const announcementConfig = {
       cta: 'Get started',
     },
     {
+      id: 'maui-skia',
+      title: '.NET MAUI drawn by Skia',
+      description: 'One GPU surface per window and the same pixels on macOS, iOS, Android and the web. Try [the Skia gallery](https://shinyorg.github.io/mauiplatforms/skia/)',
+      href: '/mauiplatforms/skia/',
+      cta: 'Get started',
+    },
+    {
       id: 'maui-tvos',
       title: '.NET MAUI on Apple TV',
       description: 'Native UIKit views driven by the Siri Remote and the tvOS focus engine',

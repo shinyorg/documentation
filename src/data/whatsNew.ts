@@ -12,6 +12,14 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2026-12-07",
+    title: "MAUI drawn by Skia",
+    tag: "beta",
+    href: "/mauiplatforms/skia/",
+    icon: "seti:image",
+    description: "<code>Platform.Maui.Skia</code> 0.1 draws a MAUI app itself: each window is one GPU surface and Skia draws the whole UI, so your pages look the same on macOS, iOS, Android and the web (WebGPU, falling back to WebGL2). Essentials, Maps, SkiaSharp, and the Shiny MediaElement and CameraView drawn in the scene. Try the gallery at shinyorg.github.io/mauiplatforms/skia.",
+  },
+  {
     date: "2026-12-02",
     title: "MAUI on the Web 0.8",
     tag: "beta",

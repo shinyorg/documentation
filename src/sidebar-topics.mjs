@@ -820,9 +820,10 @@ export const sidebarTopics = [
         label: 'MAUI Platforms',
         jumpTo: true,
         items: [
-          { label: 'Overview', link: 'mauiplatforms/', dateCreated: '2026-11-30', dateUpdated: '2026-12-02' },
+          { label: 'Overview', link: 'mauiplatforms/', dateCreated: '2026-11-30', dateUpdated: '2026-12-07' },
           { label: 'Web (WebAssembly)', link: 'mauiplatforms/web', dateCreated: '2026-11-30', dateUpdated: '2026-12-02' },
           { label: 'Apple TV (tvOS)', link: 'mauiplatforms/tvos', dateCreated: '2026-11-30', dateUpdated: '2026-11-30' },
+          { label: 'Skia (macOS, iOS, Android, web)', link: 'mauiplatforms/skia', dateCreated: '2026-12-07', dateUpdated: '2026-12-07' },
           { label: 'Web Sample', link: 'https://shinyorg.github.io/mauiplatforms/', attrs: { target: '_blank' } },
           { label: 'MAUI Gallery (Web)', link: 'https://gallery.dotnetmaui.com/', attrs: { target: '_blank' } }
         ]
