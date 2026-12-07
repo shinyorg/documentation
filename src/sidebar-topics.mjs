@@ -1163,7 +1163,7 @@ export const sidebarTopics = [
         items:[
           { label: 'Getting Started', link: 'controls/fab/', dateCreated: '2026-04-16', dateUpdated: '2026-04-16' },
           { label: 'Fab', link: 'controls/fab/fab', dateCreated: '2026-04-22', dateUpdated: '2026-04-22' },
-          { label: 'FabMenu', link: 'controls/fab/fabmenu', dateCreated: '2026-04-22', dateUpdated: '2026-04-22' },
+          { label: 'FabMenu', link: 'controls/fab/fabmenu', dateCreated: '2026-04-22', dateUpdated: '2026-12-07' },
           { label: 'Blazor Usage', link: 'controls/fab/blazor', dateCreated: '2026-04-22', dateUpdated: '2026-04-22' },
           { label: 'Try It In Blazor', link: 'controls/fab/try-blazor', dateCreated: '2026-11-18', platform: 'blazor' },
         ]
