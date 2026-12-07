@@ -1,0 +1,121 @@
+---
+title: '.NET MAUI, Drawn by Skia: One Backend, Same Pixels on macOS, iOS, Android and the Web'
+description: 'A new .NET MAUI backend that draws the whole UI with Skia instead of native controls. Each window is one GPU surface: Metal on Apple, OpenGL ES on Android, WebGPU in the browser. Your existing pages, MAUI''s own layout, zero reflection. It is in beta on NuGet today, and you can try it in your browser right now.'
+date: 2026-12-07
+authors:
+  - allanritchie
+tags:
+  - MAUI
+  - Skia
+  - WebAssembly
+  - macOS
+  - iOS
+  - Android
+---
+import NugetBadge from '/src/components/NugetBadge.astro';
+
+A month ago I wrote about [.NET MAUI on the web](/blog/2026/10/maui-web-shiny-controls/): a backend that turns MAUI views into real DOM elements, placed by MAUI's own layout engine. It worked well, and it taught me something. Every MAUI backend is a translation layer. Each control maps to a native widget, and every widget comes with its own quirks, its own idea of padding, and its own bugs. Run the same page on four platforms and you get four slightly different apps.
+
+So I asked the other question: what if MAUI drew everything itself?
+
+That is **Platform.Maui.Skia**. It's a MAUI backend where each window is **one GPU surface** and Skia draws the whole UI into it. No `UIButton`, no `android.widget.TextView`, no `<input>`. Just MAUI's layout, a drawn control set, and the same pixels everywhere.
+
+**▶ <a href="https://shinyorg.github.io/mauiplatforms/skia/" target="_blank" rel="noopener noreferrer">Try the Skia playground in your browser</a>**: the full gallery, drawn by Skia on WebGPU. The **DOM | Skia** toggle at the top right switches to the same gallery on the DOM backend, so you can compare them side by side.
+
+**📖 [Documentation](/mauiplatforms/skia/)**
+
+## One core, four hosts
+
+The core is a plain `net11.0` library: a scene tree, input routing and focus, text layout, the drawn controls and their handlers. A host is a small piece that gives it a surface, a dispatcher, and the platform's keyboard and input method.
+
+| Host | Package | Draws with |
+|---|---|---|
+| macOS (AppKit) | `Platform.Maui.Skia.MacOS` | Metal |
+| iOS (UIKit) | `Platform.Maui.Skia.iOS` | Metal |
+| Android | `Platform.Maui.Skia.Android` | OpenGL ES |
+| Web (WebAssembly) | `Platform.Maui.Skia.Web` | WebGPU, falling back to WebGL2, then the CPU |
+
+The web host is the one I'm most excited about. It uses SkiaSharp 4's **Graphite renderer on WebGPU** (through Dawn), so a .NET MAUI app in the browser renders on the GPU through the newest graphics API the web has. On a browser without WebGPU it falls back to WebGL2, and then to the CPU. The browser console tells you which one it picked (`[maui-skia] Drawing with WebGpu.`), and you can force one with `?maui-skia-backend=webgl` on the URL.
+
+## Why draw it yourself?
+
+- **Same pixels on every platform.** One token-driven theme (`SkiaTheme`) and one set of controls. A button on Android looks like the button on macOS, because it is the same code drawing it.
+- **Your MAUI code doesn't change.** These are ordinary MAUI handlers; the platform view is a Skia node instead of a native widget. XAML, bindings, Shell, `CollectionView`: it's all MAUI.
+- **Your drawn content and the UI live in one scene.** Video frames and camera previews are GPU textures inside the frame, so controls can sit on top of them with no native view layering.
+- **Snapshots of any window, on any host.** `SkiaRoot.Snapshot()` renders a window to a bitmap on the CPU, because the scene doesn't depend on the GPU surface. That's great for tests and screenshots.
+
+## What works today
+
+More than I expected for a first beta:
+
+- **Pages and navigation**: ContentPage, NavigationPage, TabbedPage, FlyoutPage, and Shell with flyout, tabs, badges and query navigation. Modals, menu bars with keyboard accelerators, and multiple windows (real windows on macOS, framed windows inside the page on the web).
+- **Controls**: every Layout, Border, ScrollView, a virtualized CollectionView (linear and grid, grouping, selection, headers, footers, incremental loading), CarouselView, RefreshView, SwipeView, Label with spans, Entry/Editor/SearchBar with IME, clipboard and undo, drawn Picker/DatePicker/TimePicker popups, CheckBox, RadioButton, Switch, Slider, Stepper, Image (including SVG), Shapes, GraphicsView, WebView and HybridWebView, context menus, tooltips, drawn alerts and prompts, and light/dark theme.
+- **Gestures**: tap, pan, swipe, pinch, drag and drop with a snapshot preview, and pointer. On touch you get momentum scrolling, nested scroll views, edge swipe for flyouts, and the focused field scrolls above the on-screen keyboard. Nested recognizers arbitrate the way UIKit does.
+- **Video and camera**: MediaElement and CameraView render inside the scene on every host (zero-copy Metal textures on Apple, a `SurfaceTexture` on Android, WebGPU/WebGL2 textures in the browser). Frame analyzers run everywhere, so Shiny's ZXing barcode analyzer reads codes unchanged.
+- **Accessibility**: each window's scene is read as a semantics tree. On the web it's mirrored as ARIA elements over the canvas, so screen readers work.
+- **Maps and SkiaSharp**: `Platform.Maui.Skia.Maps` draws MAUI's Map with OpenStreetMap and Esri tiles, and `Platform.Maui.Skia.SkiaSharp` gives you `SKCanvasView`.
+- **The .NET MAUI Gallery** runs unchanged on the web and macOS heads.
+
+And most of [Shiny Controls](/controls/) runs on it too: the data grid, the Office-style editors, the spreadsheet, frosted glass, the chat view, the Gantt chart. The playground has them all.
+
+## Zero reflection, enforced
+
+This one is a hard rule. No project in this backend uses reflection, and the build enforces it: `System.Reflection`, `Activator`, `GetType()` and type-activated registrations like `AddHandler<TView, THandler>()` and `UseMauiApp<TApp>()` are compile errors. Handlers and services register with factories, and apps start with `UseMauiAppSkia...(_ => new App())`. That makes the whole thing trim friendly from day one, which matters a lot when you're shipping .NET to a browser.
+
+## Getting started
+
+Every host follows the same pattern. Your `App`, pages and services are ordinary MAUI code in a shared `net11.0` project. Each platform gets a small head project that references the host package and starts MAUI. Here's the web head:
+
+```xml title="MyApp.Web.csproj"
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net11.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Skia.Web" Version="0.1.0-beta.1" />
+    <PackageReference Include="Platform.Maui.Skia.Web.Essentials" Version="0.1.0-beta.1" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+public class MyWebApp : WebSkiaApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppSkiaWeb(_ => new App())
+        .UseSkiaWebEssentials()
+        .Build();
+}
+
+public static class Program
+{
+    public static Task Main() => new MyWebApp().RunAsync();
+}
+```
+
+macOS, iOS and Android look the same: `MacSkiaApplication`, `IosSkiaApplication` or `SkiaActivity`, plus the matching `UseMauiAppSkia...` call. Shared code can check `OperatingSystem.IsSkia()` when it needs to know where it's running. The [docs](/mauiplatforms/skia/) have the full setup for each head.
+
+<NugetBadge name="Platform.Maui.Skia.Web" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.MacOS" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.iOS" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.Android" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.Web.Essentials" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.MacOS.Essentials" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.Maps" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.SkiaSharp" showLabel={true} showPreviewVersion={true} />
+
+## What's not there yet
+
+It's a 0.1 beta, so here's the honest list:
+
+- **Linux and Windows hosts** are next (GTK4 or SDL with Vulkan/GL, and Win32 with D3D).
+- **Text shaping**: there's no HarfBuzz yet, so ligatures and complex scripts don't shape, and bidi text draws in logical order.
+- **Native accessibility bridges** for macOS, iOS and Android. The semantics tree is there; the web is the only host that exposes it so far.
+- **Rendering**: every frame redraws the whole window (no dirty regions yet), and the web build ships trimmed but not AOT compiled, because the .NET 11 AOT compiler currently crashes on SkiaSharp.
+- MAUI's **ListView and TableView** aren't supported. Use CollectionView.
+
+## Try it
+
+Open the <a href="https://shinyorg.github.io/mauiplatforms/skia/" target="_blank" rel="noopener noreferrer">Skia playground</a>, click around, flip the DOM | Skia toggle, then read the [docs](/mauiplatforms/skia/) and point it at your own app. If something draws wrong, or doesn't draw at all, <a href="https://github.com/shinyorg/mauiplatforms/issues" target="_blank" rel="noopener noreferrer">open an issue</a>. A screenshot of the Skia version next to the native one is the most useful bug report you can send.
