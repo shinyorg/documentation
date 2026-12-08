@@ -8,12 +8,13 @@ import PlatformSupport from '/src/components/PlatformSupport.astro';
 |---------|---------|
 | Downloads | <NugetDownloads name="Shiny.Speech.Parakeet" /> |
 
-<PlatformSupport frameworks={["dotnet", "maui"]} os={["macos", "windows", "linux", "android"]} />
+<PlatformSupport frameworks={["dotnet", "maui"]} os={["ios", "macos", "windows", "linux", "android"]} />
 
 ## Overview
 
-`Shiny.Speech.Parakeet` runs NVIDIA's **Parakeet TDT 0.6B** on the device through
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), on macOS, Windows, Linux and Android.
+`Shiny.Speech.Parakeet` runs NVIDIA's **Parakeet TDT 0.6B** on the device: through
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) on macOS, Windows, Linux and Android, and through Core ML on the
+Neural Engine ([FluidAudio](https://github.com/FluidInference/FluidAudio)) on iOS and Mac Catalyst 17 or later.
 
 Like [Whisper](/speech/whisper), it needs no cloud account, no API key, no network once the model is downloaded and
 no operating system recognizer. What it adds is speed: on an Apple silicon Mac (CPU, 4 threads), 34 seconds of speech
@@ -27,11 +28,9 @@ The text comes back with punctuation and capitals.
 |---|---|---|
 | Speed | 34 s of speech in under 1 s (Apple silicon CPU) | Several seconds with Large v3 Turbo |
 | Languages | 25 European (v3) or English (v2) | 99 |
-| Download | About 670 MB | 75 MB to 1.6 GB |
-| Platforms | macOS, Windows, Linux, Android | macOS, Windows, Linux, iOS, Android |
+| Download | About 670 MB (sherpa-onnx), 220 to 630 MB (Core ML) | 75 MB to 1.6 GB |
+| Platforms | macOS, Windows, Linux, Android, iOS and Mac Catalyst 17+ | macOS, Windows, Linux, iOS, Android |
 | Weights | CC-BY-4.0 (credit NVIDIA) | MIT |
-
-There is no iOS runtime for sherpa-onnx; use Whisper or the native recognizer there.
 
 ## Setup
 
@@ -73,14 +72,41 @@ public class Dictation(ParakeetRecognizerCache cache, IParakeetTranscriber trans
 
 ## Models
 
-| Model | Languages | Size |
-|---|---|---|
-| `ParakeetModels.TdtV3` | 25 European languages, detected automatically: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian | About 670 MB |
-| `ParakeetModels.TdtV2English` | English only, slightly more accurate in English than v3 | About 660 MB |
+| Model | Languages | macOS, Windows, Linux, Android | iOS, Mac Catalyst |
+|---|---|---|---|
+| `ParakeetModels.TdtV3` | 25 European languages, detected automatically: Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Slovak, Slovenian, Spanish, Swedish, Russian, Ukrainian | About 670 MB | About 480 MB |
+| `ParakeetModels.TdtV2English` | English only, slightly more accurate in English than v3 | About 660 MB | About 465 MB |
+| `ParakeetModels.Ultra` | The same 25 languages, more accurate than v3 in every one at the same speed | n/a | About 630 MB |
+| `ParakeetModels.Redux` | The same 25 languages; the smallest download, a little less accurate in English, and a first load of several minutes | n/a | About 220 MB, iOS 18+ |
+| `ParakeetModels.Phonon2English` | English only; the fastest model | n/a | About 380 MB, iOS 18+ |
 
-Both are sherpa-onnx's int8 exports on Hugging Face, four files each (encoder, decoder, joiner and tokens), pinned to
-a revision with every file's size and SHA-256. `ParakeetModels.GetRecommended(englishOnly)` picks one, and
+On macOS, Windows, Linux and Android the models are sherpa-onnx's int8 exports, four files each (encoder, decoder,
+joiner and tokens). On iOS and Mac Catalyst the same names are Core ML builds by FluidInference: a folder of compiled
+`*.mlmodelc` bundles and a vocabulary. Every model is pinned to a Hugging Face revision with each file's size and
+SHA-256. `ParakeetModels.All` lists only the models the device can run (`model.IsSupported`; `model.MinimumIosVersion`
+says why one is missing), `ParakeetModels.GetRecommended(englishOnly)` picks v3 or v2, and
 `ParakeetModels.ForLanguage("fr")` returns null for a language no Parakeet model transcribes.
+
+Ultra, Redux and Phonon-2 are re-trainings of v3 by moondream (Ultra, Redux) and Fermion Research (Phonon-2), also
+CC-BY-4.0. In code shared with Android or desktop, pick from `ParakeetModels.All` rather than naming them:
+`ParakeetModels.Get(ParakeetModel.Ultra)` throws `PlatformNotSupportedException` off iOS and Mac Catalyst.
+
+## iOS and Mac Catalyst
+
+The `-ios` and `-maccatalyst` builds run the model's Core ML build on the Neural Engine. The package carries
+`ShinyParakeetNative.framework` (FluidAudio's speech-to-text behind a small C API, about 3.8 MB on a device), and the
+app links and embeds it on its own: the app only needs a **17.0** deployment target (18.0 to offer Redux or Phonon-2).
+
+- **The same API and the same downloader.** Everything on this page works as it does elsewhere: the model catalog,
+  `IParakeetModelStore` with progress, `AutoDownloadModel = false`, `VerifyAsync`, `Delete` and `ModelPath`.
+  Downloaded models are kept out of iCloud backup, since they can be downloaded again.
+- **The first load is slow, later ones aren't.** Core ML compiles a model for the device the first time it loads
+  (measured on an Apple silicon Mac: 8 to 12 seconds for v3, v2 and Ultra, about a minute for Phonon-2 and about
+  **7 minutes for Redux**) and reloads it in a fraction of a second after that. Offer Redux only where its small
+  download matters more than that first wait. Call `ParakeetRecognizerCache.PrepareAsync()` when the user turns dictation on, with a busy indicator, rather
+  than on the first key press.
+- **Speed:** on an Apple silicon Mac (Mac Catalyst), 2.5 seconds of speech transcribe in about 40 ms with v3.
+- `Threads` and `Provider` are sherpa-onnx settings and are ignored.
 
 ## Downloading models
 
@@ -97,32 +123,37 @@ Each file is written to a temporary name and moved into place only once its size
 already there are kept, so a download that stops picks up from the files it finished. `store.GetState(model)` is
 `Missing`, `Partial` or `Ready`; `store.Delete(model)` removes the folder.
 
-**Bring your own downloader:** put each of `model.Files` in `store.GetModelDirectory(model)` under its name, from
-`model.GetDownloadUri(file)`. A model folder of your own goes in `ParakeetConfig.ModelPath`.
+Leave `AutoDownloadModel` on and the model downloads on first use instead; with it off, a missing model throws
+`FileNotFoundException`, so nothing large is fetched without the app asking.
+
+**Bring your own downloader:** put each of `model.Files` in `store.GetModelDirectory(model)` at its path, from
+`model.GetDownloadUri(file)`. On iOS a file's `Name` includes folders (`Encoder.mlmodelc/weights/weight.bin`). A
+model folder of your own goes in `ParakeetConfig.ModelPath` and must hold `model.RequiredEntries`.
 
 Models are kept in `~/Library/Application Support/shiny.speech/parakeet` (macOS), `%LOCALAPPDATA%\shiny.speech\parakeet`
-(Windows), `$XDG_DATA_HOME/shiny.speech/parakeet` (Linux) or the app's private folder (Android); change it with
-`ParakeetConfig.ModelDirectory`.
+(Windows), `$XDG_DATA_HOME/shiny.speech/parakeet` (Linux) or the app's private folder (Android, iOS, Mac Catalyst);
+change it with `ParakeetConfig.ModelDirectory`.
 
 ## Memory and performance
 
-- The loaded model takes about **2 GB** of memory. `ParakeetRecognizerCache` lets it go after
+- With sherpa-onnx the loaded model takes about **2 GB** of memory. `ParakeetRecognizerCache` lets it go after
   `ParakeetConfig.UnloadAfter` of no use (10 minutes by default; null keeps it loaded) and loads it again, in about a
-  second, the next time it's needed.
+  second, the next time it's needed. With Core ML the reload takes a fraction of a second.
 - Transcriptions run one at a time on the shared model.
 - `Threads` defaults to 4 at most: on Apple silicon more threads was slower, not faster.
-- `Provider` stays `"cpu"`: onnxruntime's CoreML provider was slower and used several times the memory.
+- `Provider` stays `"cpu"`: onnxruntime's CoreML provider was slower and used several times the memory. (On iOS the
+  model's own Core ML build runs instead, which is fast.)
 
 ## Configuration
 
 | Property | Default | |
 |---|---|---|
 | `Model` | `TdtV3` | Which catalog model |
-| `ModelPath` | null | A folder of your own with the four files |
+| `ModelPath` | null | A folder of your own holding the model's files |
 | `ModelDirectory` | per OS | Where catalog models are kept |
 | `AutoDownloadModel` | true | Download on first use; false throws `FileNotFoundException` instead |
-| `Threads` | min(cores − 1, 4) | Inference threads |
-| `Provider` | `"cpu"` | onnxruntime execution provider |
+| `Threads` | min(cores − 1, 4) | Inference threads (sherpa-onnx only) |
+| `Provider` | `"cpu"` | onnxruntime execution provider (sherpa-onnx only) |
 | `UnloadAfter` | 10 minutes | Let the model go when idle |
 | `SilenceRmsThreshold`, `MinUtteranceDurationMs`, `MaxUtteranceDurationMs` | 500, 300 ms, 60 s | Live recognition's pause splitting |
 | `TranscriptionTimeout` | 5 minutes | Longest one transcription may take |
