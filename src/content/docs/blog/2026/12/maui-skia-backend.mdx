@@ -1,6 +1,6 @@
 ---
 title: '.NET MAUI, Drawn by Skia: One Backend, Same Pixels on macOS, iOS, Android and the Web'
-description: 'A new .NET MAUI backend that draws the whole UI with Skia instead of native controls. Each window is one GPU surface: Metal on Apple, OpenGL ES on Android, WebGPU in the browser. Your existing pages, MAUI''s own layout, zero reflection. It is in beta on NuGet today, and you can try it in your browser right now.'
+description: 'A new .NET MAUI backend that draws the whole UI with Skia instead of native controls. Each window is one GPU surface: Metal on Apple, OpenGL ES on Android, WebGPU in the browser, OpenGL on Linux and Direct3D 12 on Windows. Your existing pages, MAUI''s own layout, zero reflection. It is in beta on NuGet today, and you can try it in your browser right now.'
 date: 2026-12-07
 authors:
   - allanritchie
@@ -24,7 +24,7 @@ That is **Platform.Maui.Skia**. It's a MAUI backend where each window is **one G
 
 **📖 [Documentation](/mauiplatforms/skia/)**
 
-## One core, four hosts
+## One core, six hosts
 
 The core is a plain `net11.0` library: a scene tree, input routing and focus, text layout, the drawn controls and their handlers. A host is a small piece that gives it a surface, a dispatcher, and the platform's keyboard and input method.
 
@@ -34,6 +34,10 @@ The core is a plain `net11.0` library: a scene tree, input routing and focus, te
 | iOS (UIKit) | `Platform.Maui.Skia.iOS` | Metal |
 | Android | `Platform.Maui.Skia.Android` | OpenGL ES |
 | Web (WebAssembly) | `Platform.Maui.Skia.Web` | WebGPU, falling back to WebGL2, then the CPU |
+| Linux (GTK 4) | `Platform.Maui.Skia.Linux` | OpenGL, falling back to the CPU |
+| Windows (Win32) | `Platform.Maui.Skia.Windows` | Direct3D 12, falling back to OpenGL, then the CPU |
+
+**Update (0.1.0-beta.3):** Linux and Windows joined the original four a day after this post went out. The Linux host runs the full gallery on GTK 4. The Windows host is plain Win32 with no Windows App SDK, and it's a true preview: it builds and its tests pass, but it hasn't been run on a Windows machine yet. If you try it, I'd love to hear how it goes.
 
 The web host is the one I'm most excited about. It uses SkiaSharp 4's **Graphite renderer on WebGPU** (through Dawn), so a .NET MAUI app in the browser renders on the GPU through the newest graphics API the web has. On a browser without WebGPU it falls back to WebGL2, and then to the CPU. The browser console tells you which one it picked (`[maui-skia] Drawing with WebGpu.`), and you can force one with `?maui-skia-backend=webgl` on the URL.
 
@@ -46,13 +50,15 @@ The web host is the one I'm most excited about. It uses SkiaSharp 4's **Graphite
 
 ## What works today
 
-More than I expected for a first beta:
+More than I expected for a first beta, and more again since:
 
 - **Pages and navigation**: ContentPage, NavigationPage, TabbedPage, FlyoutPage, and Shell with flyout, tabs, badges and query navigation. Modals, menu bars with keyboard accelerators, and multiple windows (real windows on macOS, framed windows inside the page on the web).
 - **Controls**: every Layout, Border, ScrollView, a virtualized CollectionView (linear and grid, grouping, selection, headers, footers, incremental loading), CarouselView, RefreshView, SwipeView, Label with spans, Entry/Editor/SearchBar with IME, clipboard and undo, drawn Picker/DatePicker/TimePicker popups, CheckBox, RadioButton, Switch, Slider, Stepper, Image (including SVG), Shapes, GraphicsView, WebView and HybridWebView, context menus, tooltips, drawn alerts and prompts, and light/dark theme.
 - **Gestures**: tap, pan, swipe, pinch, drag and drop with a snapshot preview, and pointer. On touch you get momentum scrolling, nested scroll views, edge swipe for flyouts, and the focused field scrolls above the on-screen keyboard. Nested recognizers arbitrate the way UIKit does.
 - **Video and camera**: MediaElement and CameraView render inside the scene on every host (zero-copy Metal textures on Apple, a `SurfaceTexture` on Android, WebGPU/WebGL2 textures in the browser). Frame analyzers run everywhere, so Shiny's ZXing barcode analyzer reads codes unchanged.
-- **Accessibility**: each window's scene is read as a semantics tree. On the web it's mirrored as ARIA elements over the canvas, so screen readers work.
+- **Accessibility**: each window's scene is read as a semantics tree, and the hosts hand it to the platform's screen reader: VoiceOver on macOS and iOS, TalkBack on Android, Orca on Linux, and ARIA elements over the canvas on the web.
+- **Text**: real shaping with HarfBuzz (ligatures, kerning, Arabic, Devanagari, Thai, emoji sequences) and the full Unicode bidirectional algorithm, so right-to-left and mixed-direction text lays out, edits and selects correctly.
+- **Rendering**: only what changed gets repainted. A blinking caret or a hover redraws about 4% of the window, 5 to 10 times less CPU work per frame than redrawing it all.
 - **Maps and SkiaSharp**: `Platform.Maui.Skia.Maps` draws MAUI's Map with OpenStreetMap and Esri tiles, and `Platform.Maui.Skia.SkiaSharp` gives you `SKCanvasView`.
 - **The .NET MAUI Gallery** runs unchanged on the web and macOS heads.
 
@@ -74,8 +80,8 @@ Every host follows the same pattern. Your `App`, pages and services are ordinary
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Platform.Maui.Skia.Web" Version="0.1.0-beta.1" />
-    <PackageReference Include="Platform.Maui.Skia.Web.Essentials" Version="0.1.0-beta.1" />
+    <PackageReference Include="Platform.Maui.Skia.Web" Version="0.1.0-beta.3" />
+    <PackageReference Include="Platform.Maui.Skia.Web.Essentials" Version="0.1.0-beta.3" />
   </ItemGroup>
 </Project>
 ```
@@ -95,25 +101,29 @@ public static class Program
 }
 ```
 
-macOS, iOS and Android look the same: `MacSkiaApplication`, `IosSkiaApplication` or `SkiaActivity`, plus the matching `UseMauiAppSkia...` call. Shared code can check `OperatingSystem.IsSkia()` when it needs to know where it's running. The [docs](/mauiplatforms/skia/) have the full setup for each head.
+The other hosts look the same: `MacSkiaApplication`, `IosSkiaApplication`, `SkiaActivity`, `LinuxSkiaApplication` or `WindowsSkiaApplication`, plus the matching `UseMauiAppSkia...` call. Shared code can check `OperatingSystem.IsSkia()` when it needs to know where it's running. For the web, `RunAOTCompilation=true` works from beta.3: the .NET 11 AOT compiler crashes on SkiaSharp and HarfBuzzSharp, so the package keeps those two interpreted and AOT-compiles everything else. The [docs](/mauiplatforms/skia/) have the full setup for each head.
 
 <NugetBadge name="Platform.Maui.Skia.Web" showLabel={true} showPreviewVersion={true} />
 <NugetBadge name="Platform.Maui.Skia.MacOS" showLabel={true} showPreviewVersion={true} />
 <NugetBadge name="Platform.Maui.Skia.iOS" showLabel={true} showPreviewVersion={true} />
 <NugetBadge name="Platform.Maui.Skia.Android" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.Linux" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.Windows" showLabel={true} showPreviewVersion={true} />
 <NugetBadge name="Platform.Maui.Skia.Web.Essentials" showLabel={true} showPreviewVersion={true} />
 <NugetBadge name="Platform.Maui.Skia.MacOS.Essentials" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.Linux.Essentials" showLabel={true} showPreviewVersion={true} />
+<NugetBadge name="Platform.Maui.Skia.Windows.Essentials" showLabel={true} showPreviewVersion={true} />
 <NugetBadge name="Platform.Maui.Skia.Maps" showLabel={true} showPreviewVersion={true} />
 <NugetBadge name="Platform.Maui.Skia.SkiaSharp" showLabel={true} showPreviewVersion={true} />
 
 ## What's not there yet
 
-It's a 0.1 beta, so here's the honest list:
+It's still a 0.1 beta, so here's the honest list. Beta.2 and beta.3 crossed off most of the first one (Linux and Windows hosts, HarfBuzz shaping and bidi, native accessibility on macOS, iOS and Android, dirty-region repaint, and web AOT in beta.3). What's left:
 
-- **Linux and Windows hosts** are next (GTK4 or SDL with Vulkan/GL, and Win32 with D3D).
-- **Text shaping**: there's no HarfBuzz yet, so ligatures and complex scripts don't shape, and bidi text draws in logical order.
-- **Native accessibility bridges** for macOS, iOS and Android. The semantics tree is there; the web is the only host that exposes it so far.
-- **Rendering**: every frame redraws the whole window (no dirty regions yet), and the web build ships trimmed but not AOT compiled, because the .NET 11 AOT compiler currently crashes on SkiaSharp.
+- **Windows hasn't been run on Windows.** It's built and unit tested; the first real-hardware run will find things.
+- **Accessibility on Windows** (UI Automation), and finishing every bridge on the new shared accessibility core (list positions, custom actions and text navigation are in the core; the hosts are catching up). That work is underway.
+- **Linux**: no WebView or video yet, and it's only been tested in a container, not on a real Wayland desktop with a GPU.
+- **Text**: no fonts are bundled for emoji or CJK fallback, so apps that need those scripts should ship a font for them.
 - MAUI's **ListView and TableView** aren't supported. Use CollectionView.
 
 ## Try it
