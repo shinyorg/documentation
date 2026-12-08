@@ -926,8 +926,8 @@ export const sidebarTopics = [
     // Theming isn't a control, so the flattened catalogue below would never list it —
     // but it's the first thing you need before any control looks right.
     featuredInHomenav: [
-      { label: 'Theming', link: 'controls/theming/', dateCreated: '2026-06-12', dateUpdated: '2026-06-12', note: 'Tokens, colour roles & theme packs' },
-      { label: 'Theme Composer', link: 'controls/theming/creator', dateCreated: '2026-06-12', dateUpdated: '2026-06-12', note: 'Design a theme live, take the CSS or XAML' },
+      { label: 'Theming', link: 'controls/theming/', dateCreated: '2026-06-12', dateUpdated: '2026-12-08', note: 'Material 3, glass, motion & theme packs' },
+      { label: 'Theme Composer', link: 'controls/theming/creator', dateCreated: '2026-06-12', dateUpdated: '2026-06-12', note: 'Design a theme live, take the CSS or C# class' },
       { label: 'Office Suite', link: 'controls/office-shell/', dateCreated: '2026-09-28', dateUpdated: '2026-09-28', note: 'Word, Excel & PowerPoint-style editors' },
     ],
     items:[
@@ -935,9 +935,12 @@ export const sidebarTopics = [
       {
         label: 'Theming',
         items:[
-          { label: 'Overview', link: 'controls/theming/', dateCreated: '2026-06-12', dateUpdated: '2026-06-12' },
-          { label: 'Theme Packs', link: 'controls/theming/packs', dateCreated: '2026-08-13', dateUpdated: '2026-08-13' },
-          { label: 'Theme Composer', link: 'controls/theming/creator', dateCreated: '2026-06-12', dateUpdated: '2026-09-12' },
+          { label: 'Overview', link: 'controls/theming/', dateCreated: '2026-06-12', dateUpdated: '2026-12-08' },
+          { label: 'Theme Packs', link: 'controls/theming/packs', dateCreated: '2026-08-13', dateUpdated: '2026-12-08' },
+          { label: 'Colour Schemes', link: 'controls/theming/color-schemes', dateCreated: '2026-12-08' },
+          { label: 'Materials & Glass', link: 'controls/theming/glass', dateCreated: '2026-12-08' },
+          { label: 'Motion', link: 'controls/theming/motion', dateCreated: '2026-12-08' },
+          { label: 'Theme Composer', link: 'controls/theming/creator', dateCreated: '2026-06-12', dateUpdated: '2026-12-08' },
           { label: 'Dark Mode', link: 'controls/theming/dark-mode', dateCreated: '2026-08-29', dateUpdated: '2026-08-29' },
           { label: 'Try It In Blazor', link: 'controls/theming/try-blazor', dateCreated: '2026-11-18', platform: 'blazor' },
         ],
