@@ -1,0 +1,154 @@
+---
+title: 'Shiny.Speech 4.0 - Whisper and Parakeet on the Device, Everywhere'
+description: 'Shiny.Speech 4.0 is out. Offline speech-to-text with Whisper now runs on macOS, Windows, Linux, iOS and Android, NVIDIA Parakeet arrives for fast push-to-talk dictation, both come with model catalogs and verified downloads, and AI Conversation sessions can run as AG-UI streams for AgentView.'
+date: 2026-12-08
+authors:
+  - allanritchie
+tags:
+  - Release
+  - Speech
+  - AI
+---
+import NugetBadge from '/src/components/NugetBadge.astro';
+
+Shiny.Speech **4.0** is on NuGet. This release is about speech recognition that runs **on the device and offline**,
+on every OS, without the operating system's recognizer. It also brings AI Conversation sessions to AG-UI.
+
+- <NugetBadge name="Shiny.Speech" showName={true} />
+- <NugetBadge name="Shiny.Speech.Whisper" showName={true} />
+- <NugetBadge name="Shiny.Speech.Parakeet" showName={true} />
+- <NugetBadge name="Shiny.AiConversation.AgUi" showName={true} />
+
+Every package in the repo now shares one version, taken from the release tag, so Shiny.Speech, Shiny.Audio and
+Shiny.AiConversation are all **4.0.0**.
+
+## Whisper on every OS
+
+[`Shiny.Speech.Whisper`](/speech/whisper) runs Whisper (whisper.cpp through Whisper.net) on **macOS** (Apple silicon
+with Metal, and Intel), **Windows**, **Linux** (including Raspberry Pi), **iOS** and **Android**. It doesn't use the OS
+recognizer, so it works on a Mac with Dictation and Siri turned off, and nothing leaves the device.
+
+```csharp
+using Shiny.Speech.Whisper;
+using Whisper.net.Ggml;
+
+// Live recognition as a normal ISpeechToTextService (on Linux, call AddLinuxAudio() first)
+services.AddWhisperSpeechToText(new WhisperConfig
+{
+    ModelType = GgmlType.BaseEn,
+    AutoDownloadModel = false,               // the app downloads the model from its own UI
+    InitialPrompt = "Shiny, MAUI, Blazor"    // bias the decoder toward your vocabulary
+});
+
+// Or only file transcription, with no microphone
+services.AddWhisperTranscriber(new WhisperConfig { ModelType = GgmlType.BaseEn });
+```
+
+`IWhisperTranscriber.TranscribeFileAsync` takes WAV files of **any sample rate and channel count**. It supports
+language detection, translation to English, an initial prompt, progress, cancellation and timestamped segments:
+
+```csharp
+var result = await transcriber.TranscribeFileAsync(wavPath, new WhisperTranscriptionOptions
+{
+    Language = "auto",
+    Progress = new Progress<double>(p => Progress = p),
+    SegmentReceived = segment => Partial += segment.Text + " "
+}, ct);
+
+foreach (var segment in result.Segments)
+    Console.WriteLine($"[{segment.Start:mm\\:ss}] {segment.Text}");
+```
+
+Live and file transcription share one loaded model per process (`WhisperFactoryCache`).
+
+## Parakeet: offline dictation, fast
+
+[`Shiny.Speech.Parakeet`](/speech/parakeet) runs NVIDIA's **Parakeet TDT 0.6B** through sherpa-onnx on macOS, Windows,
+Linux and Android. It is much faster than Whisper at the same accuracy: 34 seconds of speech in under a second on an
+Apple silicon CPU. That makes it a good fit for push-to-talk, where the text should appear as soon as the key comes up.
+
+```csharp
+using Shiny.Speech.Parakeet;
+
+builder.Services.AddParakeetTranscriber(new ParakeetConfig
+{
+    Model = ParakeetModel.TdtV3,     // 25 European languages, detected automatically
+    AutoDownloadModel = false
+});
+```
+
+```csharp
+public class Dictation(ParakeetRecognizerCache cache, IParakeetTranscriber transcriber)
+{
+    public Task Prepare() => cache.PrepareAsync();   // load the model, about a second
+
+    public async Task<string> Released(byte[] pcm, CancellationToken ct)
+    {
+        var result = await transcriber.TranscribePcm16Async(pcm, sampleRate: 16000, cancellationToken: ct);
+        return result.Text;   // with punctuation and capitals
+    }
+}
+```
+
+`AddParakeetSpeechToText(...)` adds live recognition as an `ISpeechToTextService` instead. The loaded model takes about
+2 GB, so `ParakeetRecognizerCache` releases it after `UnloadAfter` of no use (10 minutes by default). There is no iOS
+support, because sherpa-onnx has no iOS runtime.
+
+## Model catalogs and verified downloads
+
+Both engines need a model on the device, and both now ship a catalog you can bind straight to a picker:
+
+- `WhisperModels.All` lists every Whisper model with its file name, download URL, exact size, SHA-256, relative speed
+  and accuracy and a "good for" line. `WhisperModels.GetRecommended()` picks a default for the device: Base on
+  desktops, Base Q5_1 on phones, Tiny Q5_1 on a Raspberry Pi.
+- `ParakeetModels` lists v3 (25 European languages) and v2 (English), each four files pinned to a revision with sizes
+  and SHA-256s.
+
+`IWhisperModelStore` and `IParakeetModelStore` download with progress and cancellation. Each file goes to a temporary
+name and is moved into place only after its size and SHA-256 check out, so a partial or corrupt file is never loaded.
+
+```csharp
+var model = ParakeetModels.GetRecommended(englishOnly: false);
+if (!store.IsDownloaded(model))
+    await store.DownloadAsync(model, new Progress<ParakeetDownloadProgress>(p => Status = $"{p.File}: {p.Fraction:P0}"), ct);
+```
+
+The Whisper page also has [guidance for your users](/speech/whisper#guidance-for-your-users) on choosing, storing and
+removing models.
+
+## AI Conversation on AG-UI
+
+[`Shiny.AiConversation.AgUi`](/aiconversation/ag-ui) runs a session as an AG-UI event stream, so the Shiny
+[AgentView](/controls/agent-view/) on MAUI or Blazor can render it:
+
+```csharp
+builder.Services.AddShinyAiConversation(opts => opts.AddAgUiRenderTool());   // optional A2UI surfaces
+
+var session = await sessionManager.Start();
+agentView.Session = AgentSession.Create(session.SessionId, session.RunAgUiAsync);
+```
+
+Replies stream as text messages, and tool calls arrive with their results. `ask_user` questions become interrupts, and
+Stop interrupts the turn. `AddAgUiRenderTool()` lets the model draw interactive A2UI surfaces from the Shiny Controls
+catalog. `AddAgUiChatClient(uri)` uses a remote AG-UI agent as the session's chat client. `AiChatView` is now
+feature-frozen; use AgentView for new agent UIs.
+
+## Breaking change: Shiny.Speech.Linux.Whisper is gone
+
+`Shiny.Speech.Whisper` replaces it on every OS:
+
+- `AddLinuxWhisperSpeechToText(...)` → `AddWhisperSpeechToText(...)`
+- `using Shiny.Speech.Linux;` → `using Shiny.Speech.Whisper;`
+- `WhisperModelResolver` → `WhisperModels` and `IWhisperModelStore`
+- `WhisperConfig.UseGpu` now defaults to `true`
+
+Existing Linux model caches are reused. See [migrating](/speech/whisper#migrating-from-shinyspeechlinuxwhisper).
+
+## Also in 4.0
+
+- **macOS apps build with Whisper.** The package ships `buildTransitive` targets that give each app only its own
+  platform's natives, which fixes `net*-macos` builds. See [which natives an app gets](/speech/whisper#which-natives-an-app-gets).
+- **Audio has its own docs.** `Shiny.Audio` now has a dedicated [Audio](/audio/) section covering capture, playback,
+  recording, effects, the live monitor, devices and full-duplex calls.
+
+The full list is in the [release notes](/speech/release-notes).

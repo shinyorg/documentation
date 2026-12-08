@@ -9,30 +9,30 @@ export const VERSIONS = {
     // Shiny — family-versioned (all *.Maui / *.Blazor / *.AspNet ship together)
     shinyMediator: '6.13.0',
     shinyShell: '8.0.1',
-    shinyControls: '3.0.0',
+    shinyControls: '3.1.3',
     // Shiny — client packages that share the core release train (the default Shiny version).
     // The client Microsoft.Extensions.AI tool packages (Contacts / Locations / Notification reminders)
     // ship on this same train, so they track this key too.
-    shinyClient: '7.2.0',
-    shinyConfiguration: '7.2.0',
+    shinyClient: '7.3.0-beta.4',
+    shinyConfiguration: '7.3.0-beta.4',
     shinyLocalization: '2.1.2',
     shinyStores: '6.0.2',
     shinyReflector: '6.0.2',
     shinyDI: '6.0.2',
     shinySerialization: '6.0.2',
-    shinyContactStore: '7.2.0',
-    shinyCalendar: '7.2.0',
-    shinySpeech: '4.0.0-beta.1',
-    shinyAiConversation: '4.0.0-beta.1',
+    shinyContactStore: '7.3.0-beta.4',
+    shinyCalendar: '7.3.0-beta.4',
+    shinySpeech: '4.0.0',
+    shinyAiConversation: '4.0.0',
     shinyMusic: '4.1.0',
     shinyHealth: '2.1.0',
     shinyDocumentDb: '15.0.0',
-    shinyHttpServer: '3.2.0',
-    shinyDataSync: '7.2.0',
-    shinyJobs: '7.2.0',
+    shinyHttpServer: '3.2.1',
+    shinyDataSync: '7.3.0-beta.4',
+    shinyJobs: '7.3.0-beta.4',
     shinyObd: '2.0.0',
     /** Recognition IQ (Face / Voice / Document Intelligence) ships as one train — no stable release yet. */
-    shinyRecognition: '1.0.0-beta-0021',
+    shinyRecognition: '1.0.0-beta-0024',
     /** Shiny.AspNet.* server libraries (WebHosting, JsonPatch, Idempotency, ...) ship together. */
     shinyAspNet: '1.0.0',
     shinyExtensionsPush: '3.0.0-beta-0008',
@@ -40,37 +40,37 @@ export const VERSIONS = {
     /** Shiny.Push.FirebaseMessaging is off the core train */
     shinyPushFirebase: '7.0.0',
     /** shinyorg/hubs - the core and every transport package share one version */
-    shinyUniversalHubs: '3.0.0',
+    shinyUniversalHubs: '3.1.0',
     shinyAppDeviceBridge: '4.2.0',
     shinyPermissions: '1.0.0-beta-0009',
     /** shinyorg/actors - Shiny.Actors and its add-ons ship together */
-    shinyActors: '1.0.0-beta.12',
+    shinyActors: '1.0.0-beta.14',
     /** shinyorg/efcore - Shiny.EntityFrameworkCore.* ship together */
     shinyEfCore: '1.0.0-beta.3',
 
     // MAUI tooling
-    devflow: '0.1.0-preview.16.26575.3',
+    devflow: '0.1.0-preview.16.26607.2',
 
     // Microsoft + third-party
     /** The MicrosoftVersion MSBuild property - Microsoft.Extensions.* / ASP.NET Core, kept on the TFM's major */
-    microsoftExtensions: '11.0.0',
+    microsoftExtensions: '11.0.1',
     ctMvvm: '8.4.2',
     sentry: '7.1.0',
     liveCharts: '2.2.0',
-    skia: '4.158.0',
+    skia: '4.159.0',
     skiaExtended: '3.0.0',
     userDialogs: '9.2.2',
     sqliteNetPcl: '1.11.285',
     roomsharp: '0.5.5',
-    msExtAi: '11.0.1',
+    msExtAi: '11.1.0',
     androidAuto: '1.7.0.4',
     systemReactive: '7.0.0',
     humanizer: '3.0.10',
     unitsNet: '5.75.1',
     sysLinqAsync: '7.0.1',
-    refit: '17.0.0',
+    refit: '18.0.0',
     orleans: '10.4.2',
-    scalar: '3.3.0',
+    scalar: '3.4.4',
 } as const;
 
 export type ParamType = 'bool' | 'choice' | 'string';
@@ -400,6 +400,9 @@ const MAUI_PARAMS: TemplateParam[] = [
     { id: 'speechwhisper', label: 'Whisper (On-Device STT)', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinySpeech,
         description: 'Offline, on-device speech-to-text with Whisper - no cloud account (Shiny.Speech.Whisper, pulls in Speech) https://shinylib.net/speech/whisper/' },
+    { id: 'speechparakeet', label: 'Parakeet (On-Device STT)', type: 'bool', defaultValue: false, category: 'services',
+        version: VERSIONS.shinySpeech,
+        description: 'Fast offline, on-device speech-to-text with NVIDIA Parakeet - no iOS runtime (Shiny.Speech.Parakeet, pulls in Speech) https://shinylib.net/speech/parakeet/' },
     { id: 'audio', label: 'Audio', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinySpeech,
         description: 'Microphone capture, playback, WAV recording, mic monitor & audio routes (Shiny.Audio) https://shinylib.net/audio/' },
@@ -712,7 +715,7 @@ function computeMauiSymbols(state: TemplateState): Record<string, boolean | stri
     s.themematerial = s.shinytheme === 'Material';
     s.themeocean = s.shinytheme === 'Ocean';
     s.themeterminal = s.shinytheme === 'Terminal';
-    s.useshinyspeech = !!(s.shinyspeech || s.aiconversation || s.speechazure || s.speechelevenlabs || s.speechtypecast || s.speechopenai || s.speechwhisper);
+    s.useshinyspeech = !!(s.shinyspeech || s.aiconversation || s.speechazure || s.speechelevenlabs || s.speechtypecast || s.speechopenai || s.speechwhisper || s.speechparakeet);
     s.aichatopenai = !!s.aiconversation && s.aichatclient === 'OpenAI';
     s.aichatcopilot = !!s.aiconversation && s.aichatclient === 'GitHub Copilot';
     s.useaichatui = !!(s.aiconversation && s.aichatui);

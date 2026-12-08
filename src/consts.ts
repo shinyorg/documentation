@@ -21,7 +21,7 @@ export const BLAZOR_SAMPLES = {
     },
     speech: {
         url: import.meta.env?.PUBLIC_BLAZOR_SPEECH_URL ?? 'https://shinyorg.github.io/speech/',
-        sourceUrl: 'https://github.com/shinyorg/speech/blob/v3/samples/BlazorSample',
+        sourceUrl: 'https://github.com/shinyorg/speech/blob/main/samples/BlazorSample',
     },
     mediator: {
         url: import.meta.env?.PUBLIC_BLAZOR_MEDIATOR_URL ?? 'https://shinyorg.github.io/mediator/',
@@ -1911,6 +1911,13 @@ export const ShinyComponents: ShinyComponent[] = [
         "id": "speechwhisper",
         "nuget": "Shiny.Speech.Whisper",
         "description": "Speech - Whisper (on-device STT)",
+        "category": "intelligence",
+        "version": VERSIONS.shinySpeech
+    },
+    {
+        "id": "speechparakeet",
+        "nuget": "Shiny.Speech.Parakeet",
+        "description": "Speech - Parakeet (on-device STT)",
         "category": "intelligence",
         "version": VERSIONS.shinySpeech
     },
