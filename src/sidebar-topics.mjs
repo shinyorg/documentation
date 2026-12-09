@@ -1512,7 +1512,7 @@ export const sidebarTopics = [
           { label: 'Confetti', link: 'controls/confetti/', dateCreated: '2026-10-03', jumpTo: true, dateUpdated: '2026-10-03' },
           { label: 'Marquee', link: 'controls/marquee/', dateCreated: '2026-10-03', jumpTo: true, dateUpdated: '2026-10-03' },
           { label: 'Scratch Card', link: 'controls/scratch-card/', dateCreated: '2026-10-31', jumpTo: true, dateUpdated: '2026-10-31' },
-          { label: 'Border Animations', link: 'controls/border-animations/', dateCreated: '2026-10-14', jumpTo: true, dateUpdated: '2026-10-14' },
+          { label: 'Border Animations', link: 'controls/border-animations/', dateCreated: '2026-10-14', jumpTo: true, dateUpdated: '2026-12-09' },
           { label: 'AnimatedBackground', link: 'controls/animated-background/', dateCreated: '2026-10-15', jumpTo: true, dateUpdated: '2026-10-15' },
           { label: 'VideoText', link: 'controls/video-text/', dateCreated: '2026-10-14', jumpTo: true, dateUpdated: '2026-10-14' },
           { label: 'Range Pickers', link: 'controls/range-pickers/', dateCreated: '2026-10-03', jumpTo: true, dateUpdated: '2026-10-03' },
