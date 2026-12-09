@@ -12,6 +12,22 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2026-12-09",
+    title: "MAUI drawn by Impeller",
+    tag: "preview",
+    href: "/mauiplatforms/impeller/",
+    icon: "rocket",
+    description: "<code>Platform.Maui.Impeller</code> draws a MAUI app with Flutter's Impeller renderer: one GPU surface per window on Metal (macOS, iOS), OpenGL ES (Android) and WebGL2 in the browser, with no SkiaSharp in the app. Natives are built from upstream flutter/flutter. A preview, first NuGet release coming; the Impeller gallery runs in your browser on WebGL2."
+  },
+  {
+    date: "2026-12-09",
+    title: "MAUI drawn by Microsoft.Maui.Graphics",
+    tag: "preview",
+    href: "/mauiplatforms/graphics/",
+    icon: "pencil",
+    description: "<code>Platform.Maui.Graphics</code> draws a MAUI app through Microsoft.Maui.Graphics' <code>ICanvas</code> on each platform's own 2D API: Canvas 2D on the web, CoreGraphics on macOS and iOS, Android's canvas, Cairo on Linux and GDI+ on Windows. No SkiaSharp and no native graphics library. A preview, first NuGet release coming; the Graphics gallery runs in your browser on Canvas 2D."
+  },
+  {
     date: "2026-12-07",
     title: "MAUI drawn by Skia",
     tag: "beta",

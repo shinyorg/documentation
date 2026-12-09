@@ -1,0 +1,345 @@
+---
+title: Impeller (macOS, iOS, Android, web)
+description: Run a .NET MAUI app drawn entirely by Flutter's Impeller renderer with Platform.Maui.Impeller - one GPU surface per window on Metal, OpenGL ES and WebGL2, with no SkiaSharp in the app
+---
+import PlatformSupport from '/src/components/PlatformSupport.astro';
+
+`Platform.Maui.Impeller` draws a MAUI app with **Flutter's Impeller renderer**, through Impeller's C interop API. Each
+window is one GPU surface and Impeller draws the whole UI into it, so you get the same pixels on every platform from
+MAUI's own layout and your existing pages. It shares the [Skia backend's](/mauiplatforms/skia/) design (scene tree,
+layout, input, focus, accessibility, text engine and handlers) but has its own drawing layer and depends on no part of
+it: **an Impeller app ships no SkiaSharp**. One portable core runs on four hosts.
+
+<PlatformSupport frameworks={["maui"]} os={["macos", "ios", "android", "web"]} />
+
+:::caution[Preview: first release coming]
+The Impeller backend is a preview and **hasn't been released to NuGet yet**. The first release will be `0.1.0` (a
+prerelease first), with its own version apart from the web, tvOS, Skia and Microsoft.Maui.Graphics packages. Expect
+gaps and changes between versions.
+:::
+
+| Host | Package | Draws with |
+|---|---|---|
+| macOS (AppKit) | `Platform.Maui.Impeller.MacOS` | Metal (an `MTKView` per window) |
+| iOS (UIKit) | `Platform.Maui.Impeller.iOS` | Metal (a `UIWindowScene` per window with an `MTKView`) |
+| Android | `Platform.Maui.Impeller.Android` | OpenGL ES 3 (EGL) |
+| Web (WebAssembly) | `Platform.Maui.Impeller.Web` | WebGL2 |
+
+There's no Windows host yet.
+
+:::note[Linux is paused]
+Linux is planned for the Impeller backend and returns once it supports Wayland. The Linux host projects
+(`Platform.Maui.Impeller.Linux` and its Essentials) exist in the repository but aren't released.
+:::
+
+Add-ons: `Platform.Maui.Impeller.MacOS.Essentials` and `Platform.Maui.Impeller.Web.Essentials` (iOS and Android use MAUI's own Essentials, so they need nothing extra). Each
+host package brings in the core (`Platform.Maui.Impeller`), the generated binding (`Platform.Maui.Impeller.Interop`)
+and Impeller itself for its platform (`Platform.Maui.Impeller.Native.macOS`, `.iOS`, `.Android` or `.Web`).
+
+**Try it live:** [shinyorg.github.io/mauiplatforms/impeller](https://shinyorg.github.io/mauiplatforms/impeller/) is
+the MAUI gallery drawn by Impeller on WebGL2. The switch at the top right flips between the DOM, Skia, Graphics and
+Impeller builds of the same gallery. The [MAUI Web Runner](https://shinyorg.github.io/mauiplatforms/runner/) offers it
+as a renderer too (`impeller`), for running your own app's Android APK or iOS IPA in the browser.
+
+## The native library
+
+Impeller comes from **upstream [flutter/flutter](https://github.com/flutter/flutter)** (pinned to one stable
+release by commit), built for every platform by [shinyorg/impeller-natives](https://github.com/shinyorg/impeller-natives)
+with a few additions to Impeller's interop API: drawing HarfBuzz-shaped text as positioned glyphs (variable fonts at
+their real instances), offscreen surfaces and pixel read-back (for `Snapshot()` and dirty-region repaint), zero-copy
+Metal textures for video and camera frames, and a WebAssembly build that links into `dotnet.native.wasm`.
+
+Impeller's interop API has no ABI stability, so every package is pinned to one native build. At startup the backend
+checks that the native library's version matches the binding's, and refuses to create a context if it doesn't. You
+don't manage this yourself: each host package depends on the matching `Platform.Maui.Impeller.Native.*` package.
+
+## Requirements
+
+- the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
+- the workload for each host you build: `dotnet workload install macos ios android wasm-tools` (`wasm-tools` is for
+  the web host: Impeller's static library links into `dotnet.native.wasm`)
+- Xcode for macOS and iOS, and the Android SDK for Android
+
+The MAUI workload isn't needed: don't set `UseMaui`, the packages bring in MAUI's libraries.
+
+## Setup
+
+Every host follows the same pattern: a small platform project references the host package, and a class derived from
+the host's application type builds MAUI with `UseMauiAppImpeller...`. The namespaces are
+`Microsoft.Maui.Platform.Impeller.*`. Your pages, `App` and services are ordinary MAUI code, so put them in a shared
+project (or shared files) and reference it from each host project.
+
+### 1. Shared code (`App.cs`, `MauiProgram.cs`)
+
+```csharp
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Hosting;
+
+namespace MyApp;
+
+public class App : Application
+{
+    protected override Window CreateWindow(Microsoft.Maui.IActivationState? activationState)
+        => new(new MainPage());   // XAML or C# pages, Shell, bindings: everything MAUI
+}
+
+public static class MauiProgram
+{
+    // Each host calls its UseMauiAppImpeller... first; the rest of the setup is shared.
+    public static MauiAppBuilder ConfigureApp(this MauiAppBuilder builder)
+    {
+        builder.ConfigureFonts(fonts => fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular"));
+        return builder;
+    }
+}
+```
+
+A shared library targets plain `net11.0` and references `Microsoft.Maui.Controls` and `Platform.Maui.Impeller`. Shared
+code can check `OperatingSystem.IsImpeller()`, which returns true once a host's `UseMauiAppImpeller...` has run.
+
+The package references below float on the first `0.1.0` prerelease (`0.1.0-*`). Pin the exact version once it's out.
+
+### 2a. macOS
+
+```xml title="MyApp.MacOS.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-macos</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>14.0</SupportedOSPlatformVersion>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Impeller.MacOS" Version="0.1.0-*" />
+    <PackageReference Include="Platform.Maui.Impeller.MacOS.Essentials" Version="0.1.0-*" />
+    <MauiImage Include="Resources\Images\*" />
+    <MauiFont Include="Resources\Fonts\*" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Essentials.Impeller.MacOS;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.Impeller.MacOS;
+
+namespace MyApp;
+
+public class MyMacApp : MacImpellerApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppImpellerMacOS(_ => new App())
+        .UseImpellerMacOSEssentials()
+        .ConfigureApp()
+        .Build();
+
+    public static void Main(string[] args) => MacImpellerApplication.Run<MyMacApp>(args);
+}
+```
+
+Run it with `dotnet run`.
+
+### 2b. iOS
+
+```xml title="MyApp.iOS.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Impeller.iOS" Version="0.1.0-*" />
+    <!-- Images, fonts and raw files by name, at the bundle's root. -->
+    <BundleResource Include="Resources\**\*" Link="Resources\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.Impeller.iOS;
+
+namespace MyApp;
+
+public class MyIosApp : IosImpellerApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppImpellerIos(_ => new App())
+        .ConfigureApp()
+        .Build();
+}
+
+public static class Program
+{
+    public static void Main(string[] args) => IosImpellerApplication.Run<MyIosApp>(args);
+}
+```
+
+The package bundles `impeller.framework` and merges the scene manifest UIKit requires (and a default launch screen)
+into the app's `Info.plist`, so an `Info.plist` is only needed for your own keys. Run with `dotnet run` on a simulator
+or device.
+
+### 2c. Android
+
+```xml title="MyApp.Android.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Impeller.Android" Version="0.1.0-*" />
+    <!-- Images, fonts and raw files by name, as Android assets. -->
+    <AndroidAsset Include="Resources\**\*" Link="Assets\%(Filename)%(Extension)" />
+    <!-- Shown until the app's first frame (the activity's Maui.SplashTheme). -->
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#512BD4" BaseSize="128,128" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="MainActivity.cs"
+using Android.App;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.Impeller.Android;
+
+namespace MyApp;
+
+[Activity(MainLauncher = true, Exported = true, Theme = "@style/Maui.SplashTheme",
+    ConfigurationChanges = HandledConfigurationChanges)]
+public class MainActivity : ImpellerActivity
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppImpellerAndroid(_ => new App())
+        .ConfigureApp()
+        .Build();
+}
+```
+
+```xml title="AndroidManifest.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:label="My App" android:supportsRtl="true"></application>
+  <uses-permission android:name="android.permission.INTERNET" />
+</manifest>
+```
+
+Run with `dotnet build -t:Run` on an emulator or device.
+
+### 2d. Web
+
+```xml title="MyApp.Web.csproj"
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net11.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Content-hashed .NET runtime script names through index.html's import map. -->
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Impeller.Web" Version="0.1.0-*" />
+    <PackageReference Include="Platform.Maui.Impeller.Web.Essentials" Version="0.1.0-*" />
+    <MauiImage Include="Resources\Images\*" />
+    <MauiFont Include="Resources\Fonts\*" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Essentials.Impeller.Web;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.Impeller.Web;
+
+namespace MyApp;
+
+public class MyWebApp : WebImpellerApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppImpellerWeb(_ => new App())
+        .UseImpellerWebEssentials()
+        .ConfigureApp()
+        .Build();
+}
+
+public static class Program
+{
+    public static Task Main() => new MyWebApp().RunAsync();
+}
+```
+
+```html title="wwwroot/index.html"
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>My App</title>
+    <style>html, body { margin: 0; height: 100%; }</style>
+    <!-- Filled at build time with the runtime scripts' hashed names, so a deploy never mixes cached old scripts. -->
+    <script type="importmap"></script>
+    <script type="module">
+        import { dotnet } from './_framework/dotnet.js';
+        const { runMain } = await dotnet.create();
+        await runMain();
+    </script>
+</head>
+<body></body>
+</html>
+```
+
+The package turns on `WasmBuildNative` and links Impeller's static library into `dotnet.native.wasm`, which is why the
+web host needs the `wasm-tools` workload. Publish with `dotnet publish -c Release` and serve the `wwwroot` folder from
+any static host. `RunAOTCompilation=true` works: the package leaves `HarfBuzzSharp.dll` to the interpreter (.NET 11's
+AOT compiler can't compile it) and AOT-compiles everything else.
+
+### Resources
+
+On macOS and the web, list `MauiImage`, `MauiFont` and `MauiAsset` items as in a MAUI single project; the hosts
+bundle or serve them and load them by name (`"logo.png"` finds `logo.svg`). SVGs and font-glyph images are drawn
+as vectors at any size, never rasterized. On iOS and Android, add the same files as `BundleResource` and `AndroidAsset`
+items, as above.
+
+[`samples/SampleImpeller`](https://github.com/shinyorg/mauiplatforms/tree/main/samples/SampleImpeller) is the gallery
+(the MAUI gallery's 40 backend-neutral pages) with the macOS, iOS, Android and web heads sharing one project;
+its heads reference the source projects rather than the packages.
+
+## Status and limitations
+
+All 40 gallery pages open and render with no backend errors on macOS and Android (emulator), and the gallery runs on the iOS simulator and in Chrome over WebGL2. Side by side with the Skia gallery,
+they match on controls, layouts, shapes, transforms, the Maui.Graphics canvas and charts, gradients, dashes, images
+(URI, PNG, SVG), `CollectionView`, `Shell` and `FlyoutPage`, Arabic and emoji. On macOS, Impeller repaints only the
+dirty regions into a retained surface, and video frames come in as Metal textures without a copy.
+
+What isn't there:
+
+- **No Windows host** yet, and **Linux is paused** until the backend supports Wayland.
+- **No SkiaSharp.** An Impeller app ships no libSkiaSharp, so SkiaSharp views (`SKCanvasView`) and controls drawn with
+  SkiaSharp don't run, and there's no Skia-specific add-on (no Maps or SkiaSharp package as the Skia backend has).
+- **No web views.** `WebView` and `HybridWebView` show a placeholder.
+- **Shiny Controls** integrations haven't been ported to this backend yet, so the gallery has only the MAUI pages.
+- **Video on Android** is wired up, but no gallery page plays video there yet.
+- **Text:** PingFang (CJK on Apple) can't be loaded by Impeller, so its text is drawn as images by CoreText. Lines that
+  hold emoji are a little shorter than in the Skia backend, because font metrics come from CoreText, as in native apps.
+
+The [design and status notes](https://github.com/shinyorg/mauiplatforms/tree/main/docs/impeller) explain how drawing
+works, how the native library is built and pinned, and what's next.

@@ -1,0 +1,440 @@
+---
+title: Microsoft.Maui.Graphics (web, macOS, iOS, Android, Linux, Windows)
+description: Run a .NET MAUI app drawn through Microsoft.Maui.Graphics' ICanvas with Platform.Maui.Graphics - each platform's own 2D API (Canvas 2D, CoreGraphics, Android Canvas, Cairo, GDI+) and no native graphics library
+---
+import PlatformSupport from '/src/components/PlatformSupport.astro';
+
+`Platform.Maui.Graphics` draws a MAUI app itself, like the [Skia backend](/mauiplatforms/skia/), but through
+Microsoft.Maui.Graphics' `ICanvas` on each platform's own 2D API instead of a bundled graphics engine. There's no
+SkiaSharp and no native graphics library in the app: HarfBuzz, for text shaping, is the only native dependency. It has
+the same scene tree, layout, input, focus, accessibility, text engine and handlers as the Skia and Impeller backends,
+and one portable core runs on six hosts.
+
+<PlatformSupport frameworks={["maui"]} os={["web", "macos", "ios", "android", "linux", "windows"]} />
+
+:::caution[Preview: first release coming]
+The Microsoft.Maui.Graphics backend is a preview and **hasn't been released to NuGet yet**. The first release will be
+`0.1.0` (a prerelease first), with its own version apart from the web, tvOS, Skia and Impeller packages. Until then,
+build it from source: the [sample heads](https://github.com/shinyorg/mauiplatforms/tree/main/samples/SampleGraphics)
+reference the source projects. Expect gaps and changes between versions.
+:::
+
+| Host | Package | Draws with |
+|---|---|---|
+| Web (WebAssembly) | `Platform.Maui.Graphics.Web` | HTML Canvas 2D: each frame's commands are replayed by JavaScript onto one `<canvas>`, which browsers draw on the GPU |
+| macOS (AppKit) | `Platform.Maui.Graphics.MacOS` | CoreGraphics (Maui.Graphics' `PlatformCanvas`) in an `NSView` |
+| iOS (UIKit) | `Platform.Maui.Graphics.iOS` | CoreGraphics (Maui.Graphics' `PlatformCanvas`) in a `UIView` |
+| Android | `Platform.Maui.Graphics.Android` | Maui.Graphics' Android `PlatformCanvas` over `Surface.lockHardwareCanvas` (GPU) |
+| Linux (GTK 4) | `Platform.Maui.Graphics.Linux` | Cairo, in a GTK 4 `DrawingArea` |
+| Windows (Win32) | `Platform.Maui.Graphics.Windows` | GDI+, in a plain HWND (no Windows App SDK) |
+
+Add-ons: `Platform.Maui.Graphics.MacOS.Essentials`, `Platform.Maui.Graphics.Web.Essentials`,
+`Platform.Maui.Graphics.Linux.Essentials` and `Platform.Maui.Graphics.Windows.Essentials` (iOS and Android use MAUI's
+own Essentials, so they need nothing extra), and `Platform.Maui.Graphics.Maps` (MAUI's `Map`, drawn from
+OpenStreetMap tiles). The core, `Platform.Maui.Graphics`, comes with every host.
+
+**Try it live:** [shinyorg.github.io/mauiplatforms/graphics](https://shinyorg.github.io/mauiplatforms/graphics/) is the
+MAUI web sample's gallery drawn through Microsoft.Maui.Graphics on Canvas 2D. The switch at the top right flips between
+the DOM, Skia, Graphics and Impeller builds of the same gallery. The
+[MAUI Web Runner](https://shinyorg.github.io/mauiplatforms/runner/) offers it as a renderer too (`graphics`), for
+running your own app's Android APK or iOS IPA in the browser.
+
+## Requirements
+
+- the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0)
+- the workload for each host you build: `dotnet workload install macos ios android wasm-tools` (`wasm-tools` is for
+  the web host, where HarfBuzz's native code links into `dotnet.native.wasm`)
+- Xcode for macOS and iOS, and the Android SDK for Android
+- GTK 4 on the Linux machine that runs the app (`libgtk-4-1` on Ubuntu). The Linux and Windows hosts need no workload
+
+The MAUI workload isn't needed: don't set `UseMaui`, the packages bring in MAUI's libraries.
+
+## Setup
+
+Every host follows the same pattern as the Skia backend: a small platform project references the host package, and a
+class derived from the host's application type builds MAUI with `UseMauiAppMg...`. Type names use the `Mg` prefix
+(`MgRoot`, `MgActivity`, …), and the namespaces are `Microsoft.Maui.Platform.MauiGraphics.*`. Your pages, `App` and
+services are ordinary MAUI code, so put them in a shared project (or shared files) and reference it from each host
+project.
+
+### 1. Shared code (`App.cs`, `MauiProgram.cs`)
+
+```csharp
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Hosting;
+
+namespace MyApp;
+
+public class App : Application
+{
+    protected override Window CreateWindow(Microsoft.Maui.IActivationState? activationState)
+        => new(new MainPage());   // XAML or C# pages, Shell, bindings: everything MAUI
+}
+
+public static class MauiProgram
+{
+    // Each host calls its UseMauiAppMg... first; the rest of the setup is shared.
+    public static MauiAppBuilder ConfigureApp(this MauiAppBuilder builder)
+    {
+        builder.ConfigureFonts(fonts => fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular"));
+        return builder;
+    }
+}
+```
+
+A shared library targets plain `net11.0` and references `Microsoft.Maui.Controls` and `Platform.Maui.Graphics`. Shared
+code can check `OperatingSystem.IsMg()` to tell it's running on this backend.
+
+The package references below float on the first `0.1.0` prerelease (`0.1.0-*`). Pin the exact version once it's out.
+
+### 2a. Web
+
+```xml title="MyApp.Web.csproj"
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net11.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- HarfBuzz's native code links into dotnet.native.wasm (needs the wasm-tools workload). -->
+    <WasmBuildNative>true</WasmBuildNative>
+    <!-- Content-hashed .NET runtime script names through index.html's import map. -->
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Graphics.Web" Version="0.1.0-*" />
+    <PackageReference Include="Platform.Maui.Graphics.Web.Essentials" Version="0.1.0-*" />
+    <MauiImage Include="Resources\Images\*" />
+    <MauiFont Include="Resources\Fonts\*" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Essentials.MauiGraphics.Web;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.MauiGraphics.Web;
+
+namespace MyApp;
+
+public class MyWebApp : WebMgApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppMgWeb(_ => new App())
+        .UseMgWebEssentials()
+        .ConfigureApp()
+        .Build();
+}
+
+public static class Program
+{
+    public static Task Main() => new MyWebApp().RunAsync();
+}
+```
+
+```html title="wwwroot/index.html"
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>My App</title>
+    <style>html, body { margin: 0; height: 100%; }</style>
+    <!-- Filled at build time with the runtime scripts' hashed names, so a deploy never mixes cached old scripts. -->
+    <script type="importmap"></script>
+    <script type="module">
+        import { dotnet } from './_framework/dotnet.js';
+        const { runMain } = await dotnet.create();
+        await runMain();
+    </script>
+</head>
+<body></body>
+</html>
+```
+
+Publish with `dotnet publish -c Release` and serve the `wwwroot` folder from any static host. `RunAOTCompilation=true`
+works: the package leaves `HarfBuzzSharp.dll` to the interpreter (.NET 11's AOT compiler can't compile it) and
+AOT-compiles everything else. An AOT build's `dotnet.native.wasm` is large uncompressed (57 MB for the full gallery,
+10.6 MB as Brotli), so serve the precompressed `.br` files, or publish without AOT when the server can't.
+
+### 2b. macOS
+
+```xml title="MyApp.MacOS.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-macos</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>14.0</SupportedOSPlatformVersion>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Graphics.MacOS" Version="0.1.0-*" />
+    <PackageReference Include="Platform.Maui.Graphics.MacOS.Essentials" Version="0.1.0-*" />
+    <MauiImage Include="Resources\Images\*" />
+    <MauiFont Include="Resources\Fonts\*" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Essentials.MauiGraphics.MacOS;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.MauiGraphics.MacOS;
+
+namespace MyApp;
+
+public class MyMacApp : MacMgApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppMgMacOS(_ => new App())
+        .UseMgMacOSEssentials()
+        .ConfigureApp()
+        .Build();
+
+    public static void Main(string[] args) => MacMgApplication.Run<MyMacApp>(args);
+}
+```
+
+Run it with `dotnet run`.
+
+### 2c. iOS
+
+```xml title="MyApp.iOS.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Graphics.iOS" Version="0.1.0-*" />
+    <!-- Images, fonts and raw files by name, at the bundle's root. -->
+    <BundleResource Include="Resources\**\*" Link="Resources\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.MauiGraphics.iOS;
+
+namespace MyApp;
+
+public class MyIosApp : IosMgApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppMgIos(_ => new App())
+        .ConfigureApp()
+        .Build();
+}
+
+public static class Program
+{
+    public static void Main(string[] args) => IosMgApplication.Run<MyIosApp>(args);
+}
+```
+
+The package merges the scene manifest UIKit requires (and a default launch screen) into the app's `Info.plist`, so an
+`Info.plist` is only needed for your own keys. Run with `dotnet run` on a simulator or device.
+
+### 2d. Android
+
+```xml title="MyApp.Android.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Graphics.Android" Version="0.1.0-*" />
+    <!-- Images, fonts and raw files by name, as Android assets. -->
+    <AndroidAsset Include="Resources\**\*" Link="Assets\%(Filename)%(Extension)" />
+    <!-- Shown until the app's first frame (the activity's Maui.SplashTheme). -->
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#512BD4" BaseSize="128,128" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="MainActivity.cs"
+using Android.App;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.MauiGraphics.Android;
+
+namespace MyApp;
+
+[Activity(MainLauncher = true, Exported = true, Theme = "@style/Maui.SplashTheme",
+    ConfigurationChanges = HandledConfigurationChanges)]
+public class MainActivity : MgActivity
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppMgAndroid(_ => new App())
+        .ConfigureApp()
+        .Build();
+}
+```
+
+```xml title="AndroidManifest.xml"
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:label="My App" android:supportsRtl="true"></application>
+  <uses-permission android:name="android.permission.INTERNET" />
+</manifest>
+```
+
+Run with `dotnet build -t:Run` on an emulator or device.
+
+### 2e. Linux
+
+```xml title="MyApp.Linux.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Plain net11.0: there is no Linux target framework. -->
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Graphics.Linux" Version="0.1.0-*" />
+    <PackageReference Include="Platform.Maui.Graphics.Linux.Essentials" Version="0.1.0-*" />
+    <!-- Copied next to the executable, where the host loads them by name. -->
+    <MauiImage Include="Resources\Images\*" />
+    <MauiFont Include="Resources\Fonts\*" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Essentials.MauiGraphics.Linux;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.MauiGraphics.Linux;
+
+namespace MyApp;
+
+public class MyLinuxApp : LinuxMgApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppMgLinux(_ => new App())
+        .UseMgLinuxEssentials()
+        .ConfigureApp()
+        .Build();
+}
+
+public static class Program
+{
+    public static void Main(string[] args) => LinuxMgApplication.Run<MyLinuxApp>(args);
+}
+```
+
+Publish for the target machine with a runtime identifier: `dotnet publish -r linux-x64` (or `linux-arm64`),
+self-contained or not. Fonts come from fontconfig and images from GdkPixbuf.
+
+### 2f. Windows
+
+```xml title="MyApp.Windows.csproj"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- No OS version: MAUI's portable net11.0 assemblies, not the WinUI ones. -->
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <ApplicationTitle>My App</ApplicationTitle>
+    <ApplicationId>com.example.myapp</ApplicationId>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Platform.Maui.Graphics.Windows" Version="0.1.0-*" />
+    <PackageReference Include="Platform.Maui.Graphics.Windows.Essentials" Version="0.1.0-*" />
+    <MauiImage Include="Resources\Images\*" />
+    <MauiFont Include="Resources\Fonts\*" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Essentials.MauiGraphics.Windows;
+using Microsoft.Maui.Hosting;
+using Microsoft.Maui.Platform.MauiGraphics.Windows;
+
+namespace MyApp;
+
+public class MyWindowsApp : WindowsMgApplication
+{
+    protected override MauiApp CreateMauiApp() => MauiApp.CreateBuilder()
+        .UseMauiAppMgWindows(_ => new App())
+        .UseMgWindowsEssentials()
+        .ConfigureApp()
+        .Build();
+}
+
+public static class Program
+{
+    [STAThread]
+    public static int Main(string[] args) => WindowsMgApplication.Run<MyWindowsApp>(args);
+}
+```
+
+The Windows host is plain Win32 with no Windows App SDK. Add `<EnableWindowsTargeting>true</EnableWindowsTargeting>`
+to build it on macOS or Linux.
+
+### 3. Optional add-ons
+
+```csharp
+builder
+    .UseMauiAppMgWeb(_ => new App())   // or another host
+    .UseMauiMapsMg();                  // Platform.Maui.Graphics.Maps, instead of UseMauiMaps()
+```
+
+`UseMauiMapsMg` is in the `Microsoft.Maui.Platform.MauiGraphics.Maps` namespace.
+
+Resources: on the web, macOS, Linux and Windows, list `MauiImage`, `MauiFont` and `MauiAsset` items as in a MAUI single
+project; the hosts bundle, copy or serve them and load them by name (`"logo.png"` finds `logo.svg`, and SVGs are drawn
+as vectors, not rasterized). On iOS and Android, add the same files as `BundleResource` and `AndroidAsset` items, as
+above.
+
+[`samples/SampleGraphics`](https://github.com/shinyorg/mauiplatforms/tree/main/samples/SampleGraphics) is the full
+gallery (149 pages over the MAUI, Shiny Controls and Shiny Shell tabs) with all six hosts sharing one project; its heads
+reference the source projects rather than the packages.
+
+## Status and limitations
+
+The full 149-page gallery tour runs with no backend errors on the web (Chrome, Debug and AOT Release), macOS, the iOS
+simulator, the Android emulator and Linux (Ubuntu 24.04, GTK 4). **The Windows host builds but has never been run on
+Windows yet**, so expect the first real run to find things.
+
+What `ICanvas` can't draw is filled in or approximated:
+
+- **Done on the CPU:** color filters, dashes, difference clips, and shadow-only and elevation shadows.
+- **Approximated:** blur and backdrop filters draw nothing extra, sweep gradients become a solid color, conical gradients become radial, and gradient strokes use one color.
+  Cairo (Linux) and GDI+ (Windows) shadows are unblurred, half-transparent copies, and GDI+ has no layers, so group
+  opacity and shadows apply to each draw.
+- **Text:** HarfBuzz shapes it everywhere. CoreText (Apple) and `Canvas.drawGlyphs` (Android 12+) draw the shaped
+  glyphs; the web, Linux and Windows fill the glyph outlines, so text there isn't hinted yet. PingFang (CJK on Apple) is
+  drawn from outlines.
+- **Repaint:** the web and Windows repaint only what changed; Apple and Android redraw whole frames for now.
+- **No SkiaSharp:** controls drawn with SkiaSharp (such as the Shiny Office editors and FloorPlan) don't run on this
+  backend. The Shiny Controls integrations the gallery uses (`Shiny.Maui.Controls.*Graphics*`) live in the repository
+  and aren't packaged.
+
+The [design and status notes](https://github.com/shinyorg/mauiplatforms/tree/main/docs/mauigraphics) explain how
+drawing works, what's next, and how to run and check each head.

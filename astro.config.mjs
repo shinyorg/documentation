@@ -63,6 +63,20 @@ const announcementConfig = {
       cta: 'Get started',
     },
     {
+      id: 'maui-graphics',
+      title: '.NET MAUI drawn by Microsoft.Maui.Graphics',
+      description: 'Canvas 2D, CoreGraphics, Android Canvas, Cairo and GDI+ through one ICanvas, with no SkiaSharp - web, macOS, iOS, Android, Linux and Windows. Try [the Graphics gallery](https://shinyorg.github.io/mauiplatforms/graphics/)',
+      href: '/mauiplatforms/graphics/',
+      cta: 'Get started',
+    },
+    {
+      id: 'maui-impeller',
+      title: '.NET MAUI drawn by Impeller',
+      description: "Flutter's Impeller renderer on Metal, OpenGL ES and WebGL2 - macOS, iOS, Android and the web, with no SkiaSharp. Try [the Impeller gallery](https://shinyorg.github.io/mauiplatforms/impeller/)",
+      href: '/mauiplatforms/impeller/',
+      cta: 'Get started',
+    },
+    {
       id: 'maui-tvos',
       title: '.NET MAUI on Apple TV',
       description: 'Native UIKit views driven by the Siri Remote and the tvOS focus engine',
