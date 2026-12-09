@@ -212,7 +212,7 @@ export const componentTemplateMap: Record<string, TemplateParamRef[]> = {
     speechwhisper: [
         { kind: 'shinyapp', paramId: 'speechwhisper' },
     ],
-    // sherpa-onnx has no browser runtime, so MAUI only
+    // neither sherpa-onnx nor Core ML runs in a browser, so MAUI only
     speechparakeet: [
         { kind: 'shinyapp', paramId: 'speechparakeet' },
     ],

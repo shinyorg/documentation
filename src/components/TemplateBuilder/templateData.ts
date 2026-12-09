@@ -402,7 +402,7 @@ const MAUI_PARAMS: TemplateParam[] = [
         description: 'Offline, on-device speech-to-text with Whisper - no cloud account (Shiny.Speech.Whisper, pulls in Speech) https://shinylib.net/speech/whisper/' },
     { id: 'speechparakeet', label: 'Parakeet (On-Device STT)', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinySpeech,
-        description: 'Fast offline, on-device speech-to-text with NVIDIA Parakeet - no iOS runtime (Shiny.Speech.Parakeet, pulls in Speech) https://shinylib.net/speech/parakeet/' },
+        description: 'Fast offline, on-device speech-to-text with NVIDIA Parakeet - Core ML on iOS / Mac Catalyst 17+, sherpa-onnx on Android, Windows and macOS (Shiny.Speech.Parakeet, pulls in Speech) https://shinylib.net/speech/parakeet/' },
     { id: 'audio', label: 'Audio', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinySpeech,
         description: 'Microphone capture, playback, WAV recording, mic monitor & audio routes (Shiny.Audio) https://shinylib.net/audio/' },
