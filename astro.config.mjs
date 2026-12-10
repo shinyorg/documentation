@@ -63,13 +63,6 @@ const announcementConfig = {
       cta: 'Get started',
     },
     {
-      id: 'maui-graphics',
-      title: '.NET MAUI drawn by Microsoft.Maui.Graphics',
-      description: 'Canvas 2D, CoreGraphics, Android Canvas, Cairo and GDI+ through one ICanvas, with no SkiaSharp - web, macOS, iOS, Android, Linux and Windows. Try [the Graphics gallery](https://shinyorg.github.io/mauiplatforms/graphics/)',
-      href: '/mauiplatforms/graphics/',
-      cta: 'Get started',
-    },
-    {
       id: 'maui-impeller',
       title: '.NET MAUI drawn by Impeller',
       description: "Flutter's Impeller renderer on Metal, OpenGL ES and WebGL2 - macOS, iOS, Android and the web, with no SkiaSharp. Try [the Impeller gallery](https://shinyorg.github.io/mauiplatforms/impeller/)",
@@ -83,6 +76,13 @@ const announcementConfig = {
       href: '/mauiplatforms/tvos/',
       cta: 'Get started',
     },
+    {
+      id: 'speech-v40',
+      title: 'Speech v4.0',
+      description: 'Offline Text-to-Speech with Whisper and Parakeet',
+      href: '/speech/',
+      cta: 'Release notes'
+    },    
     {
       id: 'docdb-150',
       title: 'DocumentDB v15',
@@ -109,12 +109,7 @@ const announcementConfig = {
       description: 'Every Shiny client package now targets .NET 11 - MAUI 11, Blazor WebAssembly 11, + Bugfixes',
       href: '/client/release-notes/#700---november-22-2026',
       cta: 'Release notes',
-    },
-    {
-      id: 'speech-v30',
-      title: 'AI Conversations, Speech, & Audio Release',
-      description: '[Have a full conversation with AI](/aiconversation), [use speech commands](/speech), and [interact with audio content seamlessly](/audio).'
-    }      
+    }     
   ],
 };
 
