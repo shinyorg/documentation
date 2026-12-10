@@ -817,20 +817,6 @@ export const sidebarTopics = [
         ]
       },
       {
-        label: 'MAUI Platforms',
-        jumpTo: true,
-        items: [
-          { label: 'Overview', link: 'mauiplatforms/', dateCreated: '2026-11-30', dateUpdated: '2026-12-09' },
-          { label: 'Web (WebAssembly)', link: 'mauiplatforms/web', dateCreated: '2026-11-30', dateUpdated: '2026-12-02' },
-          { label: 'Apple TV (tvOS)', link: 'mauiplatforms/tvos', dateCreated: '2026-11-30', dateUpdated: '2026-11-30' },
-          { label: 'Skia (macOS, iOS, Android, web)', link: 'mauiplatforms/skia', dateCreated: '2026-12-07', dateUpdated: '2026-12-07' },
-          { label: 'Microsoft.Maui.Graphics (web, macOS, iOS, Android, Linux, Windows)', link: 'mauiplatforms/graphics', dateCreated: '2026-12-09', dateUpdated: '2026-12-09' },
-          { label: 'Impeller (macOS, iOS, Android, web)', link: 'mauiplatforms/impeller', dateCreated: '2026-12-09', dateUpdated: '2026-12-09' },
-          { label: 'Web Sample', link: 'https://shinyorg.github.io/mauiplatforms/', attrs: { target: '_blank' } },
-          { label: 'MAUI Gallery (Web)', link: 'https://gallery.dotnetmaui.com/', attrs: { target: '_blank' } }
-        ]
-      },
-      {
         label: 'Configuration',
         jumpTo: true,
         items: [
@@ -917,6 +903,28 @@ export const sidebarTopics = [
           { label: 'Release Notes', link: 'appdevicebridge/release-notes', showNew: false, dateCreated: '2026-09-16', dateUpdated: '2026-09-16' }
         ]
       },
+    ]
+  },
+  {
+    id: 'mauiplatforms',
+    label: 'MAUI Platforms',
+    link: '/mauiplatforms/',
+    icon: 'puzzle',
+    items: [
+      { label: 'Overview', link: 'mauiplatforms/', homenavNote: 'Every backend side by side and how they work', dateCreated: '2026-11-30', dateUpdated: '2026-12-09' },
+      { label: 'Web (WebAssembly)', jumpTo: true, link: 'mauiplatforms/web', dateCreated: '2026-11-30', dateUpdated: '2026-12-02' },
+      { label: 'Apple TV (tvOS)', jumpTo: true, link: 'mauiplatforms/tvos', dateCreated: '2026-11-30', dateUpdated: '2026-11-30' },
+      { label: 'Skia', jumpTo: true, link: 'mauiplatforms/skia', dateCreated: '2026-12-07', dateUpdated: '2026-12-07' },
+      { label: 'Impeller', jumpTo: true, link: 'mauiplatforms/impeller', dateCreated: '2026-12-09', dateUpdated: '2026-12-09' },
+      { label: 'Microsoft.Maui.Graphics', jumpTo: true, link: 'mauiplatforms/graphics', dateCreated: '2026-12-09', dateUpdated: '2026-12-09' },
+      {
+        label: 'Playgrounds',
+        homenavNote: 'The MAUI gallery running live in your browser',
+        items: [
+          { label: 'Web Sample', link: 'https://shinyorg.github.io/mauiplatforms/', attrs: { target: '_blank' } },
+          { label: 'MAUI Gallery (Web)', link: 'https://gallery.dotnetmaui.com/', attrs: { target: '_blank' } }
+        ]
+      }
     ]
   },
   {
@@ -2096,6 +2104,7 @@ export const sidebarTopicsOptions = {
     ai: ['/libraries/ai'],
     background: ['/libraries/background'],
     maui: ['/libraries/maui'],
+    mauiplatforms: ['/libraries/mauiplatforms'],
     data: ['/libraries/data'],
     server: ['/libraries/server'],
   },
