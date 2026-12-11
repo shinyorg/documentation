@@ -24,14 +24,13 @@ builder.Services.AddSingleton<StationService>();
 
 ```xml
 <ItemGroup>
-  <ProjectReference Include="path/to/src/Shiny.Orbit.Maui/Shiny.Orbit.Maui.csproj" />
+  <PackageReference Include="Shiny.Orbit.Maui" Version="1.0.0-beta" />
   <ProjectReference Include="../MyApp.Contracts/MyApp.Contracts.csproj" />
   <WatchApp Include="../MyApp.Watch/MyApp.Watch.csproj" />
 </ItemGroup>
-
-<!-- automatic from the NuGet package (buildTransitive) -->
-<Import Project="path/to/src/Shiny.Orbit.Maui/buildTransitive/Shiny.Orbit.Maui.targets" />
 ```
+
+The package's `buildTransitive` targets add `<WatchApp>` and the CarPlay scene manifest. From a source checkout, reference the project and import `src/Shiny.Orbit.Maui/buildTransitive/Shiny.Orbit.Maui.targets` yourself.
 
 ## Embedding the watch app
 

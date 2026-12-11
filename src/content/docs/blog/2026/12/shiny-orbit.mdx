@@ -1,0 +1,259 @@
+---
+title: 'Shiny.Orbit - Watch and Car Apps in C#, the Elm Way'
+description: 'Shiny.Orbit 1.0.0-beta is on NuGet. It''s an Elm-style MVU framework for the screens around the phone. One C# project builds a watchOS app (SwiftUI, NativeAOT) and a Wear OS app (Jetpack Compose). One CarProgram renders CarPlay and Android Auto. Typed messages connect the phone and the watch, and a single MAUI package wires everything into your existing app.'
+date: 2026-12-11
+authors:
+  - allanritchie
+tags:
+  - Release
+  - Orbit
+  - MAUI
+  - watchOS
+  - Wear OS
+  - CarPlay
+  - Android Auto
+---
+import NugetBadge from '/src/components/NugetBadge.astro';
+
+Your phone app is rarely the only screen anymore. People want a glance on the wrist and a list on the dashboard. For a
+.NET developer, both have meant leaving .NET: Swift and SwiftUI for the Apple Watch, Kotlin and Compose for Wear OS, and
+two different template APIs for CarPlay and Android Auto.
+
+**Shiny.Orbit** is my answer to that. It's an Elm-style MVU framework in C# for the screens around the phone, and the
+first beta is on NuGet today:
+
+- <NugetBadge name="Shiny.Orbit.Mvu" showName={true} />
+- <NugetBadge name="Shiny.Orbit.Watch" showName={true} />
+- <NugetBadge name="Shiny.Orbit.Car" showName={true} />
+- <NugetBadge name="Shiny.Orbit.Companion" showName={true} />
+- <NugetBadge name="Shiny.Orbit.Maui" showName={true} />
+
+**📖 Docs: [Getting Started](/orbit/) · [Watch Apps](/orbit/watch) · [CarPlay & Android Auto](/orbit/car) · [Messaging](/orbit/companion) · [MAUI](/orbit/maui)**
+
+## Why MVU?
+
+Watch faces and car head units are small, constrained and driven by the platform. CarPlay decides when a template is
+pushed or popped, and Wear OS owns the swipe-back gesture. Mutable view state fights that. An immutable model, the
+messages that change it, and a function from model to UI handle it well:
+
+- **Navigation is state.** The page stack is part of your model. When the user swipes back or presses back on the head
+  unit, you get a message, and the next render drops the page.
+- **Side effects are values.** `Update` returns a command (an HTTP call, a haptic, a message to the phone) instead of
+  running it, so the logic stays pure and testable.
+- **The renderer only sees changes.** Every update re-renders the view, diffs it against the last one, and sends just
+  the changed nodes to the native side.
+
+There's no XAML and no data binding: a program is a model, messages, `Update` and `View`.
+
+## One watch project, two watches
+
+```csharp
+public sealed record Model(int Count);
+
+public abstract record Msg
+{
+    public sealed record Increment : Msg;
+    public sealed record SetCount(int Value) : Msg;
+}
+
+public sealed class CounterApp : WatchProgram<Model, Msg>
+{
+    public override (Model, Cmd<Msg>) Init() => (new Model(0), Cmd.None);
+
+    public override (Model, Cmd<Msg>) Update(Msg msg, Model model) => msg switch
+    {
+        Msg.Increment => (model with { Count = model.Count + 1 }, WatchCmd.Haptic(HapticType.Click)),
+        Msg.SetCount m => (model with { Count = m.Value }, Cmd.None),
+        _ => (model, Cmd.None),
+    };
+
+    public override View View(Model model) =>
+        new VStack(
+            new Text($"{model.Count}").Font(OrbitFont.LargeTitle),
+            Button("+", new Msg.Increment()))
+        .DigitalCrownRotation(model.Count, On<double>(v => new Msg.SetCount((int)v)), 0, 100, 1);
+}
+```
+
+That class runs on an Apple Watch and on a Wear OS watch. `.DigitalCrownRotation` is the Digital Crown on watchOS and
+the rotary bezel on Wear OS, and the haptic is `WKInterfaceDevice` on one and `Vibrator` on the other.
+
+The project file is the whole setup. `Shiny.Orbit.Watch` is also an MSBuild SDK, so you don't need any imports:
+
+```xml title="Counter.Watch.csproj"
+<Project Sdk="Shiny.Orbit.Watch/1.0.0-beta">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net11.0-android</TargetFrameworks>
+    <RootNamespace>Counter.Watch</RootNamespace>
+    <OrbitWatchProgram>CounterApp</OrbitWatchProgram>
+    <ApplicationTitle>Counter</ApplicationTitle>
+    <ApplicationId>com.mycompany.counter</ApplicationId>
+  </PropertyGroup>
+</Project>
+```
+
+The target framework picks the watch:
+
+- **`net11.0` → watchOS.** Your C# is compiled ahead of time with NativeAOT and linked into a real watchOS app, and
+  SwiftUI renders it. No Mono and no interpreter run on the watch.
+- **`net11.0-android` → Wear OS.** An ordinary .NET Android app. Jetpack Compose for Wear OS renders it: scaling
+  lists, chips, rotary input and swipe-to-dismiss. The launcher activity and the watch manifest entries are generated
+  for you.
+
+```bash
+dotnet run   -f net11.0                   # watchOS live mode: C# on the Mac, the watch simulator renders it
+dotnet build -f net11.0 -c Release        # watchOS NativeAOT app for the simulator
+dotnet build -f net11.0-android -t:Run    # Wear OS emulator or device
+```
+
+### Live mode: the debugger and Hot Reload on watchOS
+
+NativeAOT builds are slow to iterate on, so Debug builds of the watchOS head use **live mode**. Your program runs on
+the Mac under the normal .NET runtime, with breakpoints and Hot Reload, and a thin SwiftUI shell on the watch simulator
+renders it over a local socket. Change a view, save, and the watch updates. Release builds (and `-p:WatchTarget=device`
+for real hardware) produce the NativeAOT app.
+
+## CarPlay and Android Auto as one program
+
+A `CarProgram` returns the whole car UI from the model: a `CarStack` of keyed pages plus an optional alert.
+Shiny.Orbit compares it to what's on the head unit. A new key pushes a page, a missing key pops one, and the same key
+updates the page in place.
+
+```csharp
+public sealed class VoltCar(StationService stations) : CarProgram<Model, Msg>
+{
+    public override (Model, Cmd<Msg>) Init() => (new Model(stations.Snapshot(), null), Cmd.None);
+
+    public override (Model, Cmd<Msg>) Update(Msg msg, Model model) => msg switch
+    {
+        Msg.Refresh => (model with { Data = stations.Snapshot() }, Cmd.None),
+        Msg.Open m => (model with { Selected = m.Id }, Cmd.None),
+        Msg.Back => (model with { Selected = null }, Cmd.None),
+        _ => (model, Cmd.None),
+    };
+
+    public override Sub<Msg> Subscriptions(Model model) =>
+        FromEvent("stations", h => stations.Changed += h, h => stations.Changed -= h, () => new Msg.Refresh());
+
+    public override CarStack View(Model model) => CarStack.Of(
+        CarListTemplate.Create("Stations", model.Data.Stations.Select(s => (CarListItemBase)new CarListItem
+        {
+            Title = s.Name,
+            Detail = $"{s.Available}/{s.Total} free",
+            Image = CarImage.Symbol("bolt.fill", "ic_bolt"),
+            Accessory = CarAccessory.Disclosure,
+            OnSelect = On(new Msg.Open(s.Id)),
+        })).Keyed("stations"),
+        model.Selected is { } id ? Detail(model, id).Keyed($"station:{id}") : null);
+
+    // the driver pressed back on the head unit
+    public override Msg? OnPopped(string key, int depth) => new Msg.Back();
+}
+```
+
+The car renderers are plain C#: CarPlay's `CPTemplate`s and Android Auto's `androidx.car.app` templates are ordinary
+native objects, so there's no extra native layer to ship. Lists, grids, tabs, info panes, search, points of interest,
+alerts and drawn maps (an `IDrawable` from `Microsoft.Maui.Graphics`) are covered.
+
+Both platforms enforce driving limits, and they don't agree on them. By default, templates are checked against
+`CarLimits.Portable`, the stricter of the two, so what you see in the CarPlay simulator is what Android Auto shows.
+Templates your car category isn't allowed to use are rejected up front, instead of crashing CarPlay at runtime.
+
+## Phone ⇄ watch messaging
+
+`Shiny.Orbit.Companion` sends typed records between the phone and its watch app: WatchConnectivity on Apple and the
+Wear OS Data Layer on Android, with the same API on both ends. Messages use source-generated JSON, because the watchOS
+app is NativeAOT.
+
+```csharp
+public sealed record StationsSnapshot(IReadOnlyList<StationInfo> Stations, IReadOnlyList<string> Favorites);
+public sealed record ToggleFavorite(string StationId);
+
+[JsonSerializable(typeof(StationsSnapshot))]
+[JsonSerializable(typeof(ToggleFavorite))]
+public sealed partial class AppJson : JsonSerializerContext;
+```
+
+On the watch, the connection is just another command and subscription:
+
+```csharp
+Msg.ToggleFavorite m => (model, WatchCompanion.Connection.SendCmd(new ToggleFavorite(m.Id), AppJson.Default.ToggleFavorite)),
+
+public override Sub<Msg> Subscriptions(Model model) =>
+    WatchCompanion.Connection.Receive("snapshot", AppJson.Default.StationsSnapshot, s => (Msg)new Msg.Snapshot(s))
+    + WatchCompanion.Connection.ReachabilityChanged("reachability", r => (Msg)new Msg.Reachability(r));
+```
+
+There are three delivery modes:
+
+- `Send` delivers now, while the other app is reachable.
+- `UpdateContext` keeps only the latest value, delivered the next time the other app runs.
+- `Transfer` is a queued, guaranteed delivery.
+
+## Plugging it into .NET MAUI
+
+`Shiny.Orbit.Maui` brings it all into the phone app you already have:
+
+```csharp
+builder
+    .UseMauiApp<App>()
+    .UseCarProgram<VoltCar>(o => o.Category = CarAppCategory.Charging)
+    .UseWatchCompanion();
+```
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Shiny.Orbit.Maui" Version="1.0.0-beta" />
+  <WatchApp Include="../MyApp.Watch/MyApp.Watch.csproj" />
+</ItemGroup>
+```
+
+The car program is resolved from the MAUI container, so it shares services and state with your phone UI. The
+`<WatchApp>` item does the packaging chores:
+
+- **iOS:** it builds the watchOS app with NativeAOT, embeds it in your `.app` as the companion (the bundle id,
+  `WKCompanionAppBundleIdentifier` and the rest), and installs it on the paired watch simulator when you run.
+- **Android:** it builds the Wear OS APK with your phone app's package name (the Data Layer requires it) and installs
+  it on a connected watch.
+
+The CarPlay scene manifest is merged in for you too.
+
+## Testable without a device
+
+Because `Update` is pure, most of your app can be tested in a plain xunit project. `ProgramTester` drives any program:
+send messages, read the model, and run its commands. For the car, `CarSession.Start(...)` connects a program to a fake
+renderer so you can check the navigation stack.
+
+## The sample: VoltFinder
+
+The repository's [`samples/VoltFinder`](https://github.com/shinyorg/orbit/tree/main/samples/VoltFinder) is an EV
+charging app that uses everything above:
+
+- a MAUI phone app with a CarPlay and Android Auto UI over a shared station service;
+- an embedded watch app on watchOS and Wear OS;
+- favourites and reservations synced both ways between the phone and the watch.
+
+## Caveats (it's a beta)
+
+:::caution[watchOS toolchain]
+.NET has no watchOS runtime, so Shiny.Orbit compiles your watch app with the iOS NativeAOT runtime and rewrites the
+Mach-O platform stamp to watchOS before linking. That works because the arm64 machine code is identical, but neither
+Apple nor Microsoft supports this toolchain, and **App Store acceptance is unproven**. Real watches must be arm64,
+which means watchOS 26 or later. See the [watchOS caveats](/orbit/watchos#caveats).
+:::
+
+- **Requirements:**
+  - .NET 11 everywhere;
+  - Xcode 27 or later for watchOS and CarPlay;
+  - Wear OS 3 (API 30) or later;
+  - a CarPlay category entitlement from Apple for CarPlay.
+- **Not covered in the car:** audio and media apps, messaging, and turn-by-turn guidance. None of those are
+  template-based on either platform.
+- **The API may still change** before 1.0. That's what the beta is for.
+
+## Try it
+
+Start with the [Getting Started](/orbit/) guide, or clone [shinyorg/orbit](https://github.com/shinyorg/orbit) and run
+`Counter.Watch` in live mode. If something renders wrong on one watch and not the other, or the car does something
+odd, [open an issue](https://github.com/shinyorg/orbit/issues) with a screenshot of each. I'd love to see what you
+put on a wrist or a dashboard.

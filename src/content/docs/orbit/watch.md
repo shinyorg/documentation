@@ -11,14 +11,30 @@ The C# is shared, and most apps contain no platform code at all.
 
 ## Project setup
 
+`Shiny.Orbit.Watch` is an MSBuild project SDK. It wraps `Microsoft.NET.Sdk`, adds the watch build, and references the `Shiny.Orbit.Watch` library at the same version:
+
 ```xml
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Shiny.Orbit.Watch/1.0.0-beta">
   <PropertyGroup>
     <TargetFrameworks>net11.0;net11.0-android</TargetFrameworks>
     <RootNamespace>Counter.Watch</RootNamespace>
     <OrbitWatchProgram>CounterApp</OrbitWatchProgram>
     <ApplicationTitle>Counter</ApplicationTitle>
     <ApplicationId>com.mycompany.counter</ApplicationId>
+  </PropertyGroup>
+</Project>
+```
+
+`ImplicitUsings` and `Nullable` default to `enable`. To keep the version in one place for several projects, leave it out of the `Sdk` attribute and pin it in `global.json` instead: `"msbuild-sdks": { "Shiny.Orbit.Watch": "1.0.0-beta" }`.
+
+<details>
+<summary>From a source checkout</summary>
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net11.0-android</TargetFrameworks>
+    <OrbitWatchProgram>CounterApp</OrbitWatchProgram>
   </PropertyGroup>
 
   <Import Project="path/to/sdk/Shiny.Orbit.Watch.props" />
@@ -30,6 +46,8 @@ The C# is shared, and most apps contain no platform code at all.
   <Import Project="path/to/sdk/Shiny.Orbit.Watch.targets" />
 </Project>
 ```
+
+</details>
 
 | Property | Meaning |
 |---|---|

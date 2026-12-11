@@ -70,11 +70,11 @@ const announcementConfig = {
       cta: 'Get started',
     },
     {
-      id: 'orbit-preview',
+      id: 'orbit-beta',
       title: 'Shiny.Orbit: watch and car apps in C#',
-      description: 'Elm-style MVU for watchOS, Wear OS, CarPlay and Android Auto from one codebase, plugged into .NET MAUI. Preview',
-      href: '/orbit/',
-      cta: 'Get started',
+      description: 'Elm-style MVU for watchOS, Wear OS, CarPlay and Android Auto from one codebase, plugged into .NET MAUI. Beta on NuGet',
+      href: '/blog/2026/12/shiny-orbit/',
+      cta: 'Read the post',
     },
     {
       id: 'maui-tvos',
