@@ -12,6 +12,14 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2026-12-10",
+    title: "Shiny.Orbit: watch and car apps in C#",
+    tag: "preview",
+    href: "/orbit/",
+    icon: "rocket",
+    description: "Elm-style MVU for the screens around the phone. One project builds a watchOS app (SwiftUI, NativeAOT, with live-mode debugging and Hot Reload) and a Wear OS app (Compose for Wear OS); one <code>CarProgram</code> renders CarPlay and Android Auto; typed messages keep the phone and watch in sync; <code>UseCarProgram</code>, <code>UseWatchCompanion</code> and <code>&lt;WatchApp&gt;</code> plug it into .NET MAUI. A preview, first NuGet release coming."
+  },
+  {
     date: "2026-12-09",
     title: "MAUI drawn by Impeller",
     tag: "preview",

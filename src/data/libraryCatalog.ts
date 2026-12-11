@@ -791,6 +791,20 @@ export const categories: CategoryCopy[] = [
                 frameworks: ['maui'],
             },
             {
+                label: 'Orbit (Watch & Car)',
+                tagline: 'Elm-style watchOS, Wear OS, CarPlay and Android Auto apps in C#',
+                summary: 'An Elm-style MVU framework for the screens around the phone: one C# project builds a watchOS app (SwiftUI, NativeAOT) and a Wear OS app (Compose), one program renders CarPlay and Android Auto, and typed messages keep the phone and watch in sync. Preview — first NuGet release coming.',
+                highlights: [
+                    'watchOS and Wear OS from one project, with native UI on each',
+                    'Live mode with the .NET debugger and Hot Reload for watchOS',
+                    'CarPlay and Android Auto as one model-driven program',
+                    'Typed phone ⇄ watch messaging and one-line MAUI integration',
+                ],
+                packages: ['Shiny.Orbit.Mvu', 'Shiny.Orbit.Watch', 'Shiny.Orbit.Car', 'Shiny.Orbit.Companion', 'Shiny.Orbit.Maui'],
+                frameworks: ['dotnet', 'maui'],
+                os: ['ios', 'android'],
+            },
+            {
                 label: 'Configuration',
                 tagline: 'Platform preferences, JSON bundles and remote configuration',
                 summary: '`Microsoft.Extensions.Configuration` providers for mobile apps: platform preference stores, JSON bundled per platform, and configuration fetched from a server. Works without any other Shiny module.',

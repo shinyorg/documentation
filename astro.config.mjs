@@ -70,6 +70,13 @@ const announcementConfig = {
       cta: 'Get started',
     },
     {
+      id: 'orbit-preview',
+      title: 'Shiny.Orbit: watch and car apps in C#',
+      description: 'Elm-style MVU for watchOS, Wear OS, CarPlay and Android Auto from one codebase, plugged into .NET MAUI. Preview',
+      href: '/orbit/',
+      cta: 'Get started',
+    },
+    {
       id: 'maui-tvos',
       title: '.NET MAUI on Apple TV',
       description: 'Native UIKit views driven by the Siri Remote and the tvOS focus engine',

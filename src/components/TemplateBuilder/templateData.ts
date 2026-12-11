@@ -7,29 +7,29 @@ import type { TemplateKind } from './templateFiles';
  */
 export const VERSIONS = {
     // Shiny — family-versioned (all *.Maui / *.Blazor / *.AspNet ship together)
-    shinyMediator: '6.13.0',
+    shinyMediator: '7.0.0',
     shinyShell: '8.0.1',
-    shinyControls: '3.1.3',
+    shinyControls: '3.1.5',
     // Shiny — client packages that share the core release train (the default Shiny version).
     // The client Microsoft.Extensions.AI tool packages (Contacts / Locations / Notification reminders)
     // ship on this same train, so they track this key too.
-    shinyClient: '7.3.0-beta.4',
-    shinyConfiguration: '7.3.0-beta.4',
+    shinyClient: '7.3.0',
+    shinyConfiguration: '7.3.0',
     shinyLocalization: '2.1.2',
-    shinyStores: '6.0.2',
-    shinyReflector: '6.0.2',
-    shinyDI: '6.0.2',
-    shinySerialization: '6.0.2',
-    shinyContactStore: '7.3.0-beta.4',
-    shinyCalendar: '7.3.0-beta.4',
-    shinySpeech: '4.1.0-beta.1',
-    shinyAiConversation: '4.1.0-beta.1',
+    shinyStores: '6.0.3',
+    shinyReflector: '6.0.3',
+    shinyDI: '6.0.3',
+    shinySerialization: '6.0.3',
+    shinyContactStore: '7.3.0',
+    shinyCalendar: '7.3.0',
+    shinySpeech: '4.1.0-beta.2',
+    shinyAiConversation: '4.1.0-beta.2',
     shinyMusic: '4.1.0',
     shinyHealth: '2.1.0',
-    shinyDocumentDb: '15.0.0',
-    shinyHttpServer: '3.2.1',
-    shinyDataSync: '7.3.0-beta.4',
-    shinyJobs: '7.3.0-beta.4',
+    shinyDocumentDb: '15.1.0',
+    shinyHttpServer: '3.3.0',
+    shinyDataSync: '7.3.0',
+    shinyJobs: '7.3.0',
     shinyObd: '2.0.0',
     /** Recognition IQ (Face / Voice / Document Intelligence) ships as one train — no stable release yet. */
     shinyRecognition: '1.0.0-beta-0024',
@@ -40,11 +40,11 @@ export const VERSIONS = {
     /** Shiny.Push.FirebaseMessaging is off the core train */
     shinyPushFirebase: '7.0.0',
     /** shinyorg/hubs - the core and every transport package share one version */
-    shinyUniversalHubs: '3.1.0',
+    shinyUniversalHubs: '3.2.0',
     shinyAppDeviceBridge: '4.2.0',
     shinyPermissions: '1.0.0-beta-0009',
     /** shinyorg/actors - Shiny.Actors and its add-ons ship together */
-    shinyActors: '1.0.0-beta.14',
+    shinyActors: '1.0.0',
     /** shinyorg/efcore - Shiny.EntityFrameworkCore.* ship together */
     shinyEfCore: '1.0.0-beta.3',
 
@@ -68,9 +68,9 @@ export const VERSIONS = {
     humanizer: '3.0.10',
     unitsNet: '5.75.1',
     sysLinqAsync: '7.0.1',
-    refit: '18.0.0',
+    refit: '18.1.0',
     orleans: '10.4.2',
-    scalar: '3.4.4',
+    scalar: '3.5.0',
 } as const;
 
 export type ParamType = 'bool' | 'choice' | 'string';
