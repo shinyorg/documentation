@@ -2,51 +2,64 @@
 title: Request Contracts
 ---
 
-HTTP request contracts define the shape of your API calls using interfaces and attributes. Every HTTP contract implements `IHttpRequest<TResult>` and is decorated with attributes that describe the HTTP verb, route, parameters, and body.
-
-## IHttpRequest\<TResult\>
-
-All HTTP contracts must implement `IHttpRequest<TResult>` where `TResult` is the deserialized response type.
+An HTTP request contract is a normal mediator request decorated with attributes that describe the HTTP method, route, parameters and body. At build time the source generator writes a handler for each contract, so you never write one yourself.
 
 ```csharp
+using Shiny.Mediator;
 using Shiny.Mediator.Http;
 
-[Http(HttpVerb.Get, "/api/users/{Id}")]
-public class GetUserRequest : IHttpRequest<UserResponse>
+[Get("/api/users/{Id}")]
+public class GetUserRequest : IRequest<UserResponse>
 {
-    [HttpParameter(HttpParameterType.Path)]
     public string Id { get; set; }
 }
 ```
 
-:::note
-HTTP requests work only as Request contracts. If you do not require a response, you can use `IRequest<HttpResponseMessage>`.
-:::
-
-## The \[Http\] Attribute
-
-The `[Http]` attribute defines the HTTP verb and route template for the request.
+Register the generated handlers once:
 
 ```csharp
-[Http(HttpVerb.Get, "/api/resource")]
-[Http(HttpVerb.Post, "/api/resource")]
-[Http(HttpVerb.Put, "/api/resource/{Id}")]
-[Http(HttpVerb.Patch, "/api/resource/{Id}")]
-[Http(HttpVerb.Delete, "/api/resource/{Id}")]
+builder.Services.AddShinyMediator(x => x.AddStrongTypedHttpClient());
 ```
 
-### HTTP Verb Examples
+## Results
+
+A contract implements `IRequest<TResult>`, and the response body is deserialized to `TResult` as JSON. Non-success status codes throw `HttpRequestException`.
+
+If you don't need the response body, use `IRequest<HttpResponseMessage>`. The raw response is returned and nothing is deserialized.
+
+For streaming responses, implement `IStreamRequest<TResult>`. The response is read as a streamed JSON array; add `IServerSentEventsStream` when the server sends server-sent events instead:
+
+```csharp
+[Get("/api/ticker")]
+public record TickerStreamRequest : IStreamRequest<int>, IServerSentEventsStream;
+```
+
+## HTTP Method Attributes
+
+Each contract has exactly one HTTP method attribute, which takes the route:
+
+```csharp
+[Get("/api/resource")]
+[Post("/api/resource")]
+[Put("/api/resource/{Id}")]
+[Patch("/api/resource/{Id}")]
+[Delete("/api/resource/{Id}")]
+```
+
+The route is appended to the base URI from [configuration](./configuration). An absolute route (`https://…`) is used as it is.
+
+### Examples
 
 **GET** - Retrieve data
 
 ```csharp
-[Http(HttpVerb.Get, "/api/products")]
-public class GetProductsRequest : IHttpRequest<List<Product>>
+[Get("/api/products")]
+public class GetProductsRequest : IRequest<List<Product>>
 {
-    [HttpParameter(HttpParameterType.Query)]
+    [Query]
     public string Category { get; set; }
 
-    [HttpParameter(HttpParameterType.Query)]
+    [Query]
     public int Page { get; set; } = 1;
 }
 ```
@@ -54,10 +67,10 @@ public class GetProductsRequest : IHttpRequest<List<Product>>
 **POST** - Create a resource
 
 ```csharp
-[Http(HttpVerb.Post, "/api/products")]
-public class CreateProductRequest : IHttpRequest<Product>
+[Post("/api/products")]
+public class CreateProductRequest : IRequest<Product>
 {
-    [HttpBody]
+    [Body]
     public CreateProductDto Body { get; set; }
 }
 ```
@@ -65,13 +78,12 @@ public class CreateProductRequest : IHttpRequest<Product>
 **PUT** - Replace a resource
 
 ```csharp
-[Http(HttpVerb.Put, "/api/products/{Id}")]
-public class UpdateProductRequest : IHttpRequest<Product>
+[Put("/api/products/{Id}")]
+public class UpdateProductRequest : IRequest<Product>
 {
-    [HttpParameter(HttpParameterType.Path)]
     public string Id { get; set; }
 
-    [HttpBody]
+    [Body]
     public UpdateProductDto Body { get; set; }
 }
 ```
@@ -79,13 +91,12 @@ public class UpdateProductRequest : IHttpRequest<Product>
 **PATCH** - Partially update a resource
 
 ```csharp
-[Http(HttpVerb.Patch, "/api/products/{Id}")]
-public class PatchProductRequest : IHttpRequest<Product>
+[Patch("/api/products/{Id}")]
+public class PatchProductRequest : IRequest<Product>
 {
-    [HttpParameter(HttpParameterType.Path)]
     public string Id { get; set; }
 
-    [HttpBody]
+    [Body]
     public PatchProductDto Body { get; set; }
 }
 ```
@@ -93,109 +104,183 @@ public class PatchProductRequest : IHttpRequest<Product>
 **DELETE** - Remove a resource
 
 ```csharp
-[Http(HttpVerb.Delete, "/api/products/{Id}")]
-public class DeleteProductRequest : IHttpRequest<Product>
+[Delete("/api/products/{Id}")]
+public class DeleteProductRequest : IRequest<HttpResponseMessage>
 {
-    [HttpParameter(HttpParameterType.Path)]
     public string Id { get; set; }
 }
 ```
 
-## The \[HttpParameter\] Attribute
+## Parameters
 
-The `[HttpParameter]` attribute maps a property to a specific part of the HTTP request. There are three parameter types:
+### Route Parameters
 
-### Path Parameters
-
-Path parameters are substituted into the route template. The property name must match the `{placeholder}` in the route.
+A property whose name matches a `{placeholder}` in the route fills it. No attribute is needed, and the match ignores case.
 
 ```csharp
-[Http(HttpVerb.Get, "/api/users/{UserId}/orders/{OrderId}")]
-public class GetOrderRequest : IHttpRequest<OrderResponse>
+[Get("/api/users/{UserId}/orders/{OrderId}")]
+public class GetOrderRequest : IRequest<OrderResponse>
 {
-    [HttpParameter(HttpParameterType.Path)]
     public string UserId { get; set; }
-
-    [HttpParameter(HttpParameterType.Path)]
     public string OrderId { get; set; }
 }
 ```
 
+A route placeholder without a matching property is a build error (`SHINYMED_HTTP003`).
+
 ### Query Parameters
 
-Query parameters are appended to the URL as query string values.
+`[Query]` appends the property to the query string. The property name is used unless you pass one. `null` values are skipped.
 
 ```csharp
-[Http(HttpVerb.Get, "/api/search")]
-public class SearchRequest : IHttpRequest<SearchResults>
+[Get("/api/search")]
+public class SearchRequest : IRequest<SearchResults>
 {
-    [HttpParameter(HttpParameterType.Query)]
+    [Query("q")]
     public string Term { get; set; }
 
-    [HttpParameter(HttpParameterType.Query)]
+    [Query]
     public int PageSize { get; set; } = 25;
 
-    [HttpParameter(HttpParameterType.Query)]
-    public string SortBy { get; set; }
+    [Query]
+    public string? SortBy { get; set; }
 }
 
-// Resulting URL: /api/search?Term=hello&PageSize=25&SortBy=name
+// Resulting URL: /api/search?q=hello&PageSize=25
 ```
+
+:::note
+Properties that are not in the route and have no attribute are ignored. They are not sent as query parameters.
+:::
+
+### Header Parameters
+
+`[Header]` adds the property as a request header. The property name is used unless you pass one. `null` values are skipped.
+
+```csharp
+[Get("/api/data")]
+public class GetDataRequest : IRequest<DataResponse>
+{
+    [Header("X-Api-Version")]
+    public string ApiVersion { get; set; } = "2.0";
+
+    [Header]
+    public string? CorrelationId { get; set; }
+}
+```
+
+For headers every request needs, such as an auth token, use a [decorator](./decorators) instead.
 
 ### Value Formatting
 
-Path, query and header values are formatted by `HttpParameterFormatter`, so the URL is the same no matter which culture the device runs in:
+Route, query and header values are formatted by `HttpParameterFormatter`, so the URL is the same whatever culture the device runs in:
 
 | Type | Sent as |
 |------|---------|
 | `DateTimeOffset`, `DateTime` | Round-trip ISO 8601 (`2026-09-04T21:46:57.0000000+00:00`) |
 | `DateOnly` | `yyyy-MM-dd` |
 | `TimeOnly` | `HH:mm:ss` (fractional seconds when present) |
+| `TimeSpan` | `c` format (`01:30:00`) |
 | Numbers (`int`, `decimal`, `double`, …) | Invariant culture (`1234.5`, never `1234,5`) |
 | `bool` | `true` / `false` |
-| Enums | Member name (numeric OpenAPI enums are sent as their value) |
+| Enums | Member name, or the number for enums marked `[JsonConverter(typeof(JsonNumberEnumConverter<T>))]` (and OpenAPI integer enums) |
+| `byte[]` | Base64 |
 
-Path and query values are URL-encoded, and `null` query values are skipped. A collection property (`List<T>`, `T[]`, `HashSet<T>`, …) repeats the parameter once per item:
+Route and query values are URL-encoded, so a `/` in a route value is sent as `%2F`. `null` query and header values are skipped. A collection property (`List<T>`, `T[]`, `HashSet<T>`, …) repeats a query parameter once per item, and is sent comma-separated in a header:
 
 ```csharp
-[HttpParameter(HttpParameterType.Query)]
+[Query]
 public List<string> Tag { get; set; }   // ?Tag=a&Tag=b
 ```
 
-Don't escape or pre-format values yourself — they would be encoded twice.
+Don't escape or pre-format values yourself, or they'll be encoded twice.
 
-### Header Parameters
+## The \[Body\] Attribute
 
-Header parameters are added as HTTP request headers.
-
-```csharp
-[Http(HttpVerb.Get, "/api/data")]
-public class GetDataRequest : IHttpRequest<DataResponse>
-{
-    [HttpParameter(HttpParameterType.Header)]
-    public string ApiVersion { get; set; } = "2.0";
-
-    [HttpParameter(HttpParameterType.Header)]
-    public string CorrelationId { get; set; }
-}
-```
-
-## The \[HttpBody\] Attribute
-
-The `[HttpBody]` attribute marks a property to be serialized as the JSON request body.
+`[Body]` marks the property that is serialized as the JSON request body. A `null` body sends no content.
 
 ```csharp
-[Http(HttpVerb.Post, "/api/orders")]
-public class CreateOrderRequest : IHttpRequest<OrderResponse>
+[Post("/api/orders")]
+public class CreateOrderRequest : IRequest<OrderResponse>
 {
-    [HttpBody]
+    [Body]
     public OrderDto Order { get; set; }
 }
 ```
 
 :::warning
-There can only be one `[HttpBody]` property per contract. The body is serialized to JSON.
+A contract can have only one `[Body]` property (`SHINYMED_HTTP002`).
 :::
+
+## Records
+
+Contracts can be a `class`, a `record` or a `record class`. Structs and `record struct` aren't supported: the HTTP attributes target classes, so the compiler rejects them.
+
+```csharp
+[Get("/api/things/{Id}")]
+public record GetThing : IRequest<Thing>
+{
+    public int Id { get; init; }
+
+    [Query("q")]
+    public string? Filter { get; init; }
+}
+```
+
+On a positional record, the parameters become properties. Use the `property:` target so the attributes land on those properties:
+
+```csharp
+[Post("/api/orders/{CustomerId}")]
+public record CreateOrder(
+    int CustomerId,                              // route parameter
+    [property: Body] CreateOrderBody Body,       // JSON request body
+    [property: Header("X-Api-Key")] string Key   // HTTP header
+) : IRequest<OrderDto>;
+```
+
+Without `property:`, the attribute goes on the constructor parameter and the generator doesn't see it.
+
+## Build Errors
+
+When the generator can't create a handler for a contract, it reports a build error instead of skipping the contract:
+
+| Id | Cause |
+|----|-------|
+| `SHINYMED_HTTP001` | The contract doesn't implement `IRequest<T>` or `IStreamRequest<T>` |
+| `SHINYMED_HTTP002` | More than one body property |
+| `SHINYMED_HTTP003` | A route parameter has no matching property |
+| `SHINYMED_HTTP004` | The HTTP method attribute has no route (`[Get(null)]`) |
+| `SHINYMED_HTTP005` | The contract is generic |
+
+## Registration
+
+The generator emits one extension method, `AddStrongTypedHttpClient()`, for every contract in the project. It is available on both `ShinyMediatorBuilder` and `IServiceCollection`:
+
+```csharp
+builder.Services.AddShinyMediator(x => x.AddStrongTypedHttpClient());
+// or
+builder.Services.AddStrongTypedHttpClient();
+```
+
+Change how it is generated with MSBuild properties:
+
+```xml
+<PropertyGroup>
+    <ShinyMediatorHttpRegistrationMethodName>AddMyApiClient</ShinyMediatorHttpRegistrationMethodName>
+    <ShinyMediatorHttpRegistrationClassName>MyApiRegistration</ShinyMediatorHttpRegistrationClassName>
+    <ShinyMediatorHttpRegistrationNamespace>MyApp.Http</ShinyMediatorHttpRegistrationNamespace>
+    <ShinyMediatorHttpRegistrationUseInternalClass>true</ShinyMediatorHttpRegistrationUseInternalClass>
+</PropertyGroup>
+```
+
+| Property | Default | Effect |
+|----------|---------|--------|
+| `ShinyMediatorHttpRegistrationMethodName` | `AddStrongTypedHttpClient` | Name of the registration extension method |
+| `ShinyMediatorHttpRegistrationClassName` | `__ShinyMediatorStrongTypeHttpClient` | Name of the static class that holds it |
+| `ShinyMediatorHttpRegistrationNamespace` | `RootNamespace` | Namespace of the registration class and the generated handlers |
+| `ShinyMediatorHttpRegistrationUseInternalClass` | `false` | Generate the registration class as `internal` |
+
+Set a distinct method name in each project that has HTTP contracts, so that an app referencing several of them can call each one.
 
 ## Complete CRUD Example
 
@@ -206,53 +291,32 @@ using Shiny.Mediator;
 using Shiny.Mediator.Http;
 
 // List
-[Http(HttpVerb.Get, "/api/products")]
-public class ListProductsRequest : IHttpRequest<List<Product>>
+[Get("/api/products")]
+public record ListProductsRequest : IRequest<List<Product>>
 {
-    [HttpParameter(HttpParameterType.Query)]
-    public string Category { get; set; }
-
-    [HttpParameter(HttpParameterType.Query)]
-    public int Page { get; set; } = 1;
-
-    [HttpParameter(HttpParameterType.Query)]
-    public int PageSize { get; set; } = 25;
+    [Query] public string? Category { get; init; }
+    [Query] public int Page { get; init; } = 1;
+    [Query] public int PageSize { get; init; } = 25;
 }
 
 // Get by ID
-[Http(HttpVerb.Get, "/api/products/{Id}")]
-public class GetProductRequest : IHttpRequest<Product>
-{
-    [HttpParameter(HttpParameterType.Path)]
-    public string Id { get; set; }
-}
+[Get("/api/products/{Id}")]
+public record GetProductRequest(string Id) : IRequest<Product>;
 
 // Create
-[Http(HttpVerb.Post, "/api/products")]
-public class CreateProductRequest : IHttpRequest<Product>
-{
-    [HttpBody]
-    public CreateProductDto Body { get; set; }
-}
+[Post("/api/products")]
+public record CreateProductRequest([property: Body] CreateProductDto Body) : IRequest<Product>;
 
 // Update
-[Http(HttpVerb.Put, "/api/products/{Id}")]
-public class UpdateProductRequest : IHttpRequest<Product>
-{
-    [HttpParameter(HttpParameterType.Path)]
-    public string Id { get; set; }
-
-    [HttpBody]
-    public UpdateProductDto Body { get; set; }
-}
+[Put("/api/products/{Id}")]
+public record UpdateProductRequest(
+    string Id,
+    [property: Body] UpdateProductDto Body
+) : IRequest<Product>;
 
 // Delete
-[Http(HttpVerb.Delete, "/api/products/{Id}")]
-public class DeleteProductRequest : IHttpRequest<Product>
-{
-    [HttpParameter(HttpParameterType.Path)]
-    public string Id { get; set; }
-}
+[Delete("/api/products/{Id}")]
+public record DeleteProductRequest(string Id) : IRequest<HttpResponseMessage>;
 ```
 
 Usage:
@@ -268,43 +332,40 @@ var products = await mediator.Request(new ListProductsRequest
 });
 
 // Get single product
-var product = await mediator.Request(new GetProductRequest { Id = "123" });
+var product = await mediator.Request(new GetProductRequest("123"));
 
 // Create product
-var created = await mediator.Request(new CreateProductRequest
-{
-    Body = new CreateProductDto { Name = "Widget", Price = 9.99m }
-});
+var created = await mediator.Request(new CreateProductRequest(
+    new CreateProductDto { Name = "Widget", Price = 9.99m }
+));
 
 // Update product
-var updated = await mediator.Request(new UpdateProductRequest
-{
-    Id = "123",
-    Body = new UpdateProductDto { Name = "Updated Widget", Price = 12.99m }
-});
+var updated = await mediator.Request(new UpdateProductRequest(
+    "123",
+    new UpdateProductDto { Name = "Updated Widget", Price = 12.99m }
+));
 
 // Delete product
-var deleted = await mediator.Request(new DeleteProductRequest { Id = "123" });
+await mediator.Request(new DeleteProductRequest("123"));
 ```
 
 ## Combining All Parameter Types
 
-A single contract can use path, query, header, and body parameters together:
+A single contract can use route, query, header and body parameters together:
 
 ```csharp
-[Http(HttpVerb.Post, "/api/v1/tenants/{TenantId}/items")]
-public class CreateItemRequest : IHttpRequest<ItemResponse>
+[Post("/api/v1/tenants/{TenantId}/items")]
+public class CreateItemRequest : IRequest<ItemResponse>
 {
-    [HttpParameter(HttpParameterType.Path)]
     public string TenantId { get; set; }
 
-    [HttpParameter(HttpParameterType.Query)]
+    [Query]
     public bool Validate { get; set; } = true;
 
-    [HttpParameter(HttpParameterType.Header)]
-    public string CorrelationId { get; set; }
+    [Header("X-Correlation-Id")]
+    public string? CorrelationId { get; set; }
 
-    [HttpBody]
+    [Body]
     public CreateItemDto Body { get; set; }
 }
 ```
