@@ -1559,6 +1559,21 @@ export const sidebarTopics = [
           { label: 'Try It In Blazor', link: 'controls/try-blazor/other-controls', dateCreated: '2026-11-18', platform: 'blazor' },
         ]
       },
+      {
+        label: 'tvOS Controls',
+        jumpTo: true,
+        platform: 'maui',
+        items:[
+          { label: 'Getting Started', link: 'controls/tvos/', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+          { label: 'Focus & the Remote', link: 'controls/tvos/focus', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+          { label: 'Cards, Shelves & Hero', link: 'controls/tvos/cards-shelves', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+          { label: 'Program Guide', link: 'controls/tvos/guide', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+          { label: 'Player, Multiview & Navigation', link: 'controls/tvos/player-navigation', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+          { label: 'Shiny Controls on tvOS', link: 'controls/tvos/shiny-controls', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+          { label: 'Graphics & Animation', link: 'controls/tvos/graphics', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+          { label: 'Top Shelf, Now Playing & Controllers', link: 'controls/tvos/system', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
+        ]
+      },
       { label: 'Blazor Playground', link: 'https://shinyorg.github.io/controls/', attrs: { target: '_blank' } },
       { label: 'Release Notes', link: 'controls/release-notes', dateCreated: '2026-04-15', dateUpdated: '2026-04-15' },
     ]
