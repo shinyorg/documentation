@@ -55,7 +55,7 @@ the binding is **written out at compile time**, member by member, exactly as the
 | Verb | Where the contract comes from |
 | --- | --- |
 | `GET`, `DELETE` | Each member is read individually — from a route token if the template has one with that name, otherwise from the query string |
-| `POST`, `PUT`, `PATCH` | The whole contract is deserialized from the JSON body, then any route token naming a member is applied over the top |
+| `POST`, `PUT`, `PATCH` | The whole contract is deserialized from the JSON body, then any route token naming a member is applied over the top. A contract with a Shiny.Mediator `[Body]` property is the exception — see [below](#contracts-shared-with-the-mediator-http-client) |
 
 So this works, and the `{id}` in the URL wins over whatever the body claimed:
 
@@ -78,6 +78,76 @@ a `Guid`, anything implementing `IParsable<T>`, or an array of those. Anything e
 build time, with the fix in the message: move the endpoint to `POST`/`PUT` so the contract arrives as
 JSON. Nullable members and members with a default are optional; everything else is required and a
 missing value is a `400`.
+
+### Contracts shared with the mediator HTTP client
+
+Shiny.Mediator can generate an HTTP client from the same contract (`[Post]`, `[Body]`, `[Query]` and
+`[Header]` from `Shiny.Mediator.Http`). That client sends only the `[Body]` property as the body and
+puts everything else on the URL and in headers. On `POST`, `PUT` and `PATCH` the generated endpoint
+reads a `[Body]` contract back the same way:
+
+| Member | Read from |
+| --- | --- |
+| `[Body]` | The request body (that property's type, not the whole contract): JSON, or form fields for `[Body(BodySerialization.FormUrlEncoded)]` |
+| `[Query]` / `[Query("name")]` | The query string |
+| `[Header]` / `[Header("X-Name")]` | A request header (single values only, so no arrays) |
+| Named like a route token | The route |
+| Anything else | Nothing. The client doesn't send it, so it keeps its default |
+
+So one contract works on both ends, as a class with setters or as a positional record:
+
+```csharp
+[Post("/widgets/{id}/reviews")]
+public record ReviewWidget(
+    int Id,
+    [property: Header("X-Reviewer")] string Reviewer,
+    [property: Body] Review Review
+) : IRequest<string>
+{
+    [Query] public string? Source { get; init; }
+}
+
+[MediatorHttpPost("/widgets/{id:int}/reviews")]
+public Task<string> Handle(ReviewWidget request, IMediatorContext context, CancellationToken ct) => …;
+```
+
+The contract is built through the constructor with the most parameters, and settable properties it
+doesn't cover are assigned afterwards. The `[Body]` property needs to be a constructor parameter or
+have a setter (`set` or `init`), and there has to be a public or internal constructor. Otherwise it's
+`SWM011`. Optional and required members follow the same rules as above, so a missing required header
+is a `400`, and so is a missing body.
+
+A `[Body]` that returns the contract itself (`[Body, JsonIgnore] public MyContract Self => this`)
+still means the whole contract is the body. Older code that used that as a workaround keeps working,
+but you can now remove the workaround.
+
+#### Form-encoded bodies
+
+`[Body(BodySerialization.FormUrlEncoded)]` reads the body type from form fields when the request is
+`application/x-www-form-urlencoded` (or `multipart/form-data`). Each member of the body type comes
+from the field with its name, or its `[JsonPropertyName]`, so the keys match the JSON shape. Matching
+is case-insensitive. The body type is built the same way as a GET contract, through the constructor
+with the most parameters and then its settable properties. The same optional, required and `400`
+rules apply, and the error names the form field.
+
+```csharp
+public record Note(string Text, int Priority, [property: JsonPropertyName("tag_list")] string[]? Tags = null);
+
+[Post("/widgets/{id}/notes")]
+public class AddNote : IRequest<string>
+{
+    public int Id { get; set; }
+
+    [Body(BodySerialization.FormUrlEncoded)]
+    public Note Note { get; set; } = null!;
+}
+```
+
+Any other content type is still read as JSON. The Shiny.Mediator HTTP client currently sends every
+`[Body]` as JSON, whatever its `BodySerialization` says, so the endpoint accepts both. Every member
+of a form-encoded body type has to be something a form field can become: a primitive, an enum, a
+`Guid`, anything implementing `IParsable<T>`, or an array of those. A nested object is `SWM012`.
+OpenAPI documents the request body as `application/x-www-form-urlencoded`.
 
 ## Commands and streams
 
@@ -214,6 +284,8 @@ the other.
 | `SWM008` | A route token cannot be applied to a body-bound contract *(warning)* |
 | `SWM009` | A route token nothing binds *(warning)* |
 | `SWM010` | The handler is not reachable from generated code |
+| `SWM011` | A `[Body]` contract can't be built: no accessible constructor, or the `[Body]` property is neither a constructor parameter nor settable |
+| `SWM012` | A member of a form-encoded `[Body]` type can't be read from a form field |
 
 ## JSON metadata
 
@@ -226,7 +298,8 @@ public partial class ApiJson : JsonSerializerContext;
 ```
 
 The generator registers every context it finds in the assembly and warns (`SWM006`) about a contract
-or result that no context covers. Registration is idempotent, so a project using both this and the
+or result that no context covers. For a `[Body]` contract it's the body property's type that crosses
+the wire, so that's the type that needs the metadata. Registration is idempotent, so a project using both this and the
 [endpoint generator](/httpserver/endpoints/) registers each context once.
 
 ## Before you expose one
