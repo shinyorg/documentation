@@ -1,0 +1,235 @@
+---
+title: 'Frame & Audio Analysis - One Analyzer for the Camera and the Video Player'
+description: 'CameraView and MediaElement now share one analysis pipeline. Barcode, OCR, face, motion, document and AI analyzers read a playing video exactly as they read the live camera, audio analyzers hear the microphone or the soundtrack, and SpeechCaptionAnalyzer turns either into timed captions. Here is what ships today and where it could go next.'
+date: 2026-12-15
+authors:
+  - allanritchie
+tags:
+  - Feature
+  - Controls
+  - AI
+---
+import NugetBadge from '/src/components/NugetBadge.astro';
+
+`CameraView` has had frame analyzers for a while: point the camera at a barcode, a passport or a face and an
+analyzer tells you what it sees. With the latest Shiny Controls release those analyzers no longer belong to the
+camera. They moved into their own packages and run on **`MediaElement`** too, and a second kind of analyzer, the
+**audio analyzer**, listens to whatever either control hears.
+
+- <NugetBadge name="Shiny.Maui.Controls.Analysis" showName={true} />
+- <NugetBadge name="Shiny.Blazor.Controls.Analysis" showName={true} />
+- <NugetBadge name="Shiny.Controls.Analysis.Shared" showName={true} />
+
+## One contract, two hosts
+
+An analyzer is assigned to a control and fed what that control sees or hears:
+
+| | `CameraView` | `MediaElement` |
+|---|---|---|
+| `Analyzer` (`IFrameAnalyzer`) | camera frames | decoded video frames |
+| `AudioAnalyzer` (`IAudioAnalyzer`) | the microphone | the audio being played |
+| `Scan()` / `ScanCommand` | arms the frame analyzer | arms the frame analyzer |
+| Overlay | `CameraOverlayView` | drawn by the element (`ShowAnalysisOverlay`) |
+
+So the same XAML works on either:
+
+```xml
+<!-- the live camera -->
+<camera:CameraView x:Name="Camera">
+    <camera:OcrAnalyzer TextRecognized="OnText" />
+</camera:CameraView>
+
+<!-- a recorded lecture -->
+<media:MediaElement x:Name="Player" Source="lecture.mp4">
+    <media:OcrAnalyzer TextRecognized="OnText" />
+</media:MediaElement>
+```
+
+```csharp
+this.Player.Scan();   // arm: the next confirmed result is delivered, exactly like the camera
+```
+
+On a video, `VideoFrame.Timestamp` is the **media position**, so a result can be tied to the moment it appeared. A
+paused video is analyzed once rather than on every tick. A seek clears the boxes and calls
+`IFrameAnalyzer.OnDiscontinuity()`, so an analyzer that tracks across frames (the long-range barcode tracker, the
+motion baseline) resets instead of reading the jump as movement. The overlay maps boxes for `AspectFit`,
+`AspectFill` and `Fill` and follows the element into fullscreen.
+
+## The analyzers that ship today
+
+| Package | Analyzer | Engine |
+|---|---|---|
+| <NugetBadge name="Shiny.Maui.Controls.Analysis.Barcode" showName={true} /> | `BarcodeAnalyzer` | Apple Vision, ML Kit, ZXing.Net on Windows. `Mode="LongRange"` adds the Shiny long-range engine: sub-pixel scanlines, blur-tolerant decoders, cross-frame voting and auto-zoom on a camera |
+| <NugetBadge name="Shiny.Maui.Controls.Analysis.Ocr" showName={true} /> | `OcrAnalyzer` | Apple Vision, ML Kit, `Windows.Media.Ocr`. OCR runs **once per frame**, shared by every analyzer that asks for it |
+| <NugetBadge name="Shiny.Maui.Controls.Analysis.Face" showName={true} /> | `FaceAnalyzer`, `FaceMaskEffect` | Apple Vision, ML Kit, with landmarks. The mask effect pins an image to the eyes, nose, mouth or forehead and follows head roll |
+| <NugetBadge name="Shiny.Maui.Controls.Analysis.Motion" showName={true} /> | `MotionAnalyzer` | Fully managed luminance differencing, so it runs everywhere. Separate boxes per region of motion, debounced start and stop |
+| <NugetBadge name="Shiny.Maui.Controls.Analysis.Documents" showName={true} /> | `CreditCardAnalyzer`, `DriversLicenseAnalyzer` (AAMVA), `PassportAnalyzer` (MRZ), `HealthCardAnalyzer`, `ReceiptAnalyzer`, `InvoiceAnalyzer`, `BusinessCardAnalyzer` | OCR plus parsers, with results accumulated over several frames before they are reported |
+| <NugetBadge name="Shiny.Maui.Controls.Analysis.Ai" showName={true} /> | `AiDocumentAnalyzer<T>`, `AiPhotoStylizer`, `FoundationModelsChatClient` | Any Microsoft.Extensions.AI `IChatClient` / `IImageGenerator`, or Apple's on-device Foundation Models |
+
+None of these packages reference the camera, so a `PassportAnalyzer` reads a recorded video of a passport just as
+well as the live preview. The scan verbs work the same way:
+
+```csharp
+var passport = await media.ScanPassportAsync();
+await foreach (var code in media.ScanBarcodesAsync())
+    Codes.Add(code.Value);
+```
+
+### AI, but only when it is worth it
+
+`AiDocumentAnalyzer<TDocument>` doesn't send every preview frame to a model. It runs a cheap, native
+"is there a document in view?" check on every frame and draws the outline live. Only when a document has been
+steady for a few frames and the analyzer is armed does it crop that one frame, encode it and ask the model for a
+strongly-typed `TDocument` through structured output:
+
+```csharp
+var analyzer = new AiDocumentAnalyzer<Invoice>(chatClient)
+{
+    Prompt = "Extract the vendor, invoice number, due date and line items."
+};
+analyzer.DocumentDetected += (_, e) => Invoice = e.Document;
+Camera.Analyzer = analyzer;
+Camera.Scan();
+```
+
+Pair it with `FoundationModelsChatClient` and the extraction stays on an Apple device, with no API key.
+
+## Audio analyzers and captions
+
+`AudioAnalyzer` is the audio side of the same idea. Audio arrives already converted to the format the analyzer asks
+for (16 kHz mono by default), **in order and without drops**: a recognizer that misses 200 ms loses a word.
+
+The first audio analyzer is `SpeechCaptionAnalyzer` (in the SpeechAddins packages), with `CaptionView` to show what
+it hears:
+
+```xml
+<Grid>
+    <media:MediaElement x:Name="Player" Source="talk.mp4">
+        <media:MediaElement.AudioAnalyzer>
+            <shiny:SpeechCaptionAnalyzer x:Name="Captions" />
+        </media:MediaElement.AudioAnalyzer>
+    </media:MediaElement>
+    <media:CaptionView Source="{x:Reference Captions}"
+                       Position="{Binding Source={x:Reference Player}, Path=Position}"
+                       VerticalOptions="End" Margin="16,0,16,72" />
+</Grid>
+```
+
+- **Whole source first.** When the platform can decode the source (a local file, a bundled asset, a progressive
+  download on Android, a CORS file on Blazor), the whole thing is transcribed ahead of playback, usually much
+  faster than real time. Each caption knows when it is spoken, so `CaptionView` keeps it in step with the picture,
+  through seeks.
+- **Otherwise live.** Streams and the `CameraView` microphone are captioned a phrase at a time.
+- **Engines.** Apple's on-device `SFSpeechRecognizer` with word timings, Android 13+'s `SpeechRecognizer`, or any
+  Shiny.Speech `ISpeechToTextProvider` (Azure, OpenAI, ElevenLabs, Whisper). Provider audio is cut into utterances
+  at pauses so captions still get real start and end times.
+- `Transcript`, `Cues`, `CaptionCommitted` and `ToWebVtt()` give you the result to save or search.
+
+On a `CameraView`, Apple reads the microphone from the capture session itself, so captions and recording run
+together.
+
+## Blazor
+
+The Blazor `CameraView` and `MediaElement` take the same `Analyzer` and `AudioAnalyzer`. Frames come from a canvas
+(the browser's `BarcodeDetector` and a document presence check), audio comes from an AudioWorklet, and
+`SpeechCaptionAnalyzer` takes any Shiny.Speech provider:
+
+```razor
+<MediaElement Source="media/talk.mp4"
+              Analyzer="@analyzer"
+              AudioAnalyzer="@captions"
+              OnPositionChanged="p => position = p"
+              BarcodesDetected="OnCodes">
+    <CaptionView Source="@captions" Position="@position" />
+</MediaElement>
+```
+
+Remote media needs CORS headers and `CrossOrigin="anonymous"`.
+
+## Platform support
+
+| Platform | Video frames | Played audio | Whole-source audio |
+|---|---|---|---|
+| iOS / Mac Catalyst / macOS | `AVPlayerItemVideoOutput` | `MTAudioProcessingTap` (not HLS) | `AVAssetReader` |
+| Android | Media3 GL readback | `TeeAudioProcessor` | `MediaExtractor` + `MediaCodec` |
+| Blazor | canvas (CORS) | AudioWorklet (CORS) | `fetch` + `decodeAudioData` |
+| Windows, Linux | not yet | not yet | not yet |
+
+`MediaElement.Capabilities` reports `FrameAnalysis`, `AudioAnalysis` and `SourceAudioAnalysis` so an app can check
+at runtime. DRM-protected content never yields frames.
+
+## Writing your own
+
+The base classes do the plumbing: they marshal events onto the UI thread, expose `IsEnabled` and
+`ShowBoundingBox`, honor a `ScanWindow`, and handle arming. The pipeline runs each analyzer one frame at a time
+and drops frames while it is busy, so a slow analyzer never holds up the camera or the player. If you only need a
+few passes a second, override `WantsFrame()`: it is asked before the platform even builds the frame.
+
+```csharp
+public class LevelMeter : AudioAnalyzer
+{
+    public override string Id => "level";
+    public override AudioAnalysisFormat Format => AudioAnalysisFormat.Native;
+    public double Level { get; private set; }
+
+    public override ValueTask AnalyzeAsync(AudioFrame frame, CancellationToken ct)
+    {
+        var rms = frame.GetRms();
+        this.Raise(() => this.Level = rms);
+        return ValueTask.CompletedTask;
+    }
+}
+```
+
+A native frame analyzer downcasts to the platform frame (`AppleVideoFrame` with its `PixelBuffer`,
+`AndroidVideoFrame`, `WindowsVideoFrame`), never to a camera-only type, so it works on video as well.
+
+## What could come next
+
+None of the following ships today. These are directions the pipeline was built to allow, and we'd like to hear
+which ones matter to you.
+
+**More frame analyzers**
+
+- **Custom models.** An ONNX Runtime / Core ML / TensorFlow Lite analyzer that takes your own model (object
+  detection such as YOLO, image classification) and turns its output into `OverlayBox`es.
+- **Body and hand pose.** Apple Vision and ML Kit both have pose detection; skeletons would draw on the existing
+  overlay.
+- **Segmentation.** Person and background masks for a live background blur or replacement effect.
+- **Scene changes and chapters.** Detect cuts in a video and produce chapter markers and thumbnails, keyed on
+  `VideoFrame.Timestamp`.
+- **License plates and signs.** The OCR scan window already handles small, distant text; a plate parser on top
+  would be a short step.
+
+**More audio analyzers**
+
+- **Sound events.** A YAMNet-style classifier for glass breaking, a dog barking, a baby crying or an alarm.
+- **Keyword spotting.** Fire a command when a phrase is heard, without a full transcript.
+- **Loudness and silence.** LUFS metering, normalization hints, and "skip the silence" for recorded talks.
+- **Beat and tempo.** Drive Keyframe animations from the music that is playing.
+- **Speakers and language.** Diarization ("who spoke when") and language detection for captions.
+- **Translated captions.** Pass committed captions through an `IChatClient` and show them in the viewer's
+  language.
+
+**Putting the two together**
+
+- **Searchable video.** Captions and OCR results both carry a media time, so a video's speech and on-screen text
+  can be indexed and searched, and a hit seeks straight to the moment.
+- **AI summaries.** Feed the transcript and a few key frames to a model for a summary or meeting notes.
+
+**More platforms**
+
+- `MediaElement` frames and audio on **Windows** (Media Foundation) and **Linux** (a GStreamer `appsink`).
+- OCR and face detection in the **browser**, where it has no built-in engine today (WebAssembly Tesseract, MediaPipe
+  or the Shape Detection API where available).
+
+If any of these would help you, or you have an analyzer of your own in mind, open a
+[feature request](https://github.com/shinyorg/controls/issues/new/choose).
+
+## Learn more
+
+- [MediaElement: Analyzers & Captions](/controls/mediaelement/analysis/)
+- [CameraView: Analyzers](/controls/cameraview/analyzers/)
+- [Long-range barcodes](/controls/cameraview/long-range-barcode/)
+- [Face masks](/controls/cameraview/face-masks/)
+- [AI document extraction](/controls/cameraview/ai/) and [Foundation Models](/controls/cameraview/foundation-models/)
