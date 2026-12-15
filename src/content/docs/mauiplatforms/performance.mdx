@@ -10,26 +10,31 @@ The same app, built from the same sources for stock .NET MAUI and for each drawn
 dashboard page (cards, progress bars, a chart, task rows), a `ScrollView` page, a `CollectionView` page and a form page.
 It measures the metrics of David Ortinau's
 [drawn backends benchmark report](https://github.com/davidortinau/telepathy/blob/davidortinau-net11-skia-migration/docs/drawn-backends-benchmark-report.md),
-plus memory, page navigation and scrolling.
+plus memory, page navigation, scrolling and what each frame costs to draw.
 
 These results were measured on 2026-12-15 on an iOS simulator and an Android emulator, from Release builds, with 20
-kept cold launches per build and no failed launches. The full report is
+kept cold launches per build and no failed launches, after the rendering work described [below](#what-the-drawn-backends-do-for-speed).
+The full report is
+[`results/perf-wave2/report.md`](https://github.com/shinyorg/mauiplatforms/blob/main/tests/Benchmarks/results/perf-wave2/report.md);
+the run before that work is
 [`results/2026-12-15/report.md`](https://github.com/shinyorg/mauiplatforms/blob/main/tests/Benchmarks/results/2026-12-15/report.md).
 
 :::note[Simulator and emulator numbers]
 These numbers come from a simulator and an emulator, not from physical devices. Compare the builds with each other,
-not with a device. About 1.2 s of every iOS simulator cold start is the runtime starting before `Main`.
+not with a device. About 1.3 s of every iOS simulator cold start is the runtime starting before `Main`.
 :::
 
 ## Summary
 
-- **Navigation:** the drawn backends push a page 3–9× faster than stock MAUI, because they create no native views.
-- **Cold start:** Skia and Maui.Graphics start a little faster than stock MAUI on both platforms. Impeller on Android
-  takes about twice as long: about 320 ms from the main page's constructor to its first frame, against about 110 ms for
-  the others.
-- **Scrolling:** every build is smooth except Maui.Graphics on Android, which drops 100 of 240 frames scrolling the
-  `ScrollView` page. Its `CollectionView` is smooth.
-- **Memory:** Skia has the smallest footprint on iOS (33 MB at first frame) and Maui.Graphics the largest (120 MB).
+- **Frame cost:** while scrolling, each drawn backend spends 0.1–0.5 ms of the UI thread rendering a frame and about
+  0.4–2 ms in the whole frame, far inside the 16.7 ms a 60 Hz display allows. Before the rendering work it was 2–3 ms
+  and 4 ms (23 ms for Maui.Graphics on Android).
+- **Navigation:** the drawn backends push a page 3–8× faster than stock MAUI, because they create no native views.
+- **Cold start:** Skia and Maui.Graphics start faster than stock MAUI on Android (−18% and −12%). Impeller on Android is
+  slower (+41%): making its GPU context compiles its shaders, which now overlaps MAUI's startup.
+- **Scrolling:** every build is smooth: at most 3 of 240 frames dropped.
+- **Memory:** on iOS every drawn backend now uses less than stock MAUI at the first frame: Impeller 26.8 MB, Skia
+  33.0 MB, Maui.Graphics 38.1 MB, against 50.6 MB.
 - **Size:** each drawn backend adds 10–20 MB to an iOS app and 4–13 MB to an Android APK.
 
 ## Cold start
@@ -39,11 +44,18 @@ The first set after the install is discarded.
 
 | | .NET MAUI | Skia | Impeller | Maui.Graphics |
 |---|---|---|---|---|
-| iOS simulator | 1,422 (1,382–1,544) | 1,380 (−3%) | 1,408 (−1%) | **1,328 (−7%)** |
-| Android emulator | 253 (235–282) | **222 (−12%)** | 463 (+83%) | 237 (−6%) |
+| iOS simulator | 1,575 (1,471–1,857) | 1,602 (+2%) | 1,549 (−2%) | **1,484 (−6%)** |
+| Android emulator | 256 (242–273) | **211 (−18%)** | 361 (+41%) | 224 (−12%) |
 
-On Android, the OS's own launch time (`am start -W` TotalTime, median) agrees: .NET MAUI 253 ms, Skia 231, Impeller
-470, Maui.Graphics 241.
+On Android, the OS's own launch time (`am start -W` TotalTime, median) agrees: .NET MAUI 256 ms, Skia 214, Impeller
+366, Maui.Graphics 228.
+
+:::note[Impeller on Android]
+Impeller's GPU context compiles its shader pipelines when it's made (200–400 ms on the emulator). The Android host makes
+it on a background thread while MAUI starts, then hands it to the UI thread, which needs the impeller-natives build with
+`ImpellerContextGLESAdoptCurrentThread`. With an older native build the context is made on the UI thread at the first
+frame (about 445 ms here).
+:::
 
 ### Where the time goes
 
@@ -53,22 +65,22 @@ Median ms from the OS process start to each phase.
 
 | | First managed code | MauiApp built | MainPage constructor | First frame |
 |---|---|---|---|---|
-| .NET MAUI | 1,190 | 1,221 | 1,271 | 1,422 |
-| Skia | 1,234 | 1,292 | 1,325 | 1,380 |
-| Impeller | 1,229 | 1,299 | 1,326 | 1,408 |
-| Maui.Graphics | 1,185 | 1,235 | 1,262 | 1,328 |
+| .NET MAUI | 1,321 | 1,353 | 1,406 | 1,575 |
+| Skia | 1,426 | 1,497 | 1,537 | 1,602 |
+| Impeller | 1,373 | 1,450 | 1,482 | 1,549 |
+| Maui.Graphics | 1,348 | 1,404 | 1,436 | 1,484 |
 
 **Android emulator**
 
 | | First managed code | MauiApp built | MainPage constructor | First frame |
 |---|---|---|---|---|
-| .NET MAUI | 58 | 73 | 141 | 253 |
-| Skia | 73 | 97 | 116 | 222 |
-| Impeller | 77 | 129 | 146 | 463 |
-| Maui.Graphics | 76 | 104 | 126 | 237 |
+| .NET MAUI | 56 | 70 | 144 | 256 |
+| Skia | 69 | 91 | 110 | 211 |
+| Impeller | 73 | 133 | 153 | 361 |
+| Maui.Graphics | 70 | 97 | 119 | 224 |
 
 The drawn backends spend a little longer building the `MauiApp` (registering their handlers and host), then reach the
-first frame sooner on iOS: 56–81 ms from the main page's constructor, against 152 ms for native views.
+first frame sooner on iOS: 51–70 ms from the main page's constructor, against 168 ms for native views.
 
 ## Page navigation
 
@@ -77,8 +89,8 @@ in ms of 10 pushes per run, then the median over the runs.
 
 | | .NET MAUI | Skia | Impeller | Maui.Graphics |
 |---|---|---|---|---|
-| iOS simulator | 89 | **10** | **10** | 13 |
-| Android emulator | 30 | **10** | 11 | 11 |
+| iOS simulator | 86 | **11** | **11** | 13 |
+| Android emulator | 30 | 11 | 11 | 11 |
 
 ## Memory
 
@@ -87,10 +99,10 @@ resident set on Android; managed memory is `GC.GetTotalMemory`.
 
 | | .NET MAUI | Skia | Impeller | Maui.Graphics |
 |---|---|---|---|---|
-| iOS, first frame | 50.8 MB | **33.1 MB** | 78.8 MB | 120.3 MB |
-| iOS, after the tests | 105.5 MB | **71.2 MB** | 104.6 MB | 201.3 MB |
-| Android, first frame | **213.6 MB** | 229.1 MB | 240.7 MB | 245.9 MB |
-| Android, after the tests | 315.6 MB | **290.2 MB** | 310.5 MB | 319.0 MB |
+| iOS, first frame | 50.6 MB | 33.0 MB | **26.8 MB** | 38.1 MB |
+| iOS, after the tests | 103.6 MB | 65.6 MB | **56.1 MB** | 89.8 MB |
+| Android, first frame | **214.8 MB** | 230.5 MB | 237.0 MB | 230.9 MB |
+| Android, after the tests | 315.3 MB | **288.6 MB** | 291.9 MB | 292.3 MB |
 
 ## Scrolling
 
@@ -101,17 +113,46 @@ Frames dropped of 240 (`ScrollView` with 200 rows / `CollectionView` with 1,000 
 
 | | .NET MAUI | Skia | Impeller | Maui.Graphics |
 |---|---|---|---|---|
-| iOS simulator | 0 / 3 | 1 / 0 | 1 / 1 | 2 / 1 |
-| Android emulator | 0 / 2 | 1 / 1 | 1 / 1 | **100** / 1 |
+| iOS simulator | 0 / 3 | 0 / 0 | 1 / 1 | 1 / 1 |
+| Android emulator | 0 / 2 | 1 / 1 | 1 / 1 | 2 / 2 |
 
 Frame time percentiles, in ms (`ScrollView` / `CollectionView`):
 
 | | p95 iOS | p99 iOS | p95 Android | p99 Android |
 |---|---|---|---|---|
-| .NET MAUI | 17.3 / 16.7 | 17.3 / 32.7 | 18.5 / 18.6 | 19.4 / 21.3 |
-| Skia | 18.6 / 17.3 | 20.9 / 18.6 | 18.3 / 19.1 | 19.7 / 20.9 |
-| Impeller | 18.5 / 17.3 | 20.8 / 19.7 | 19.4 / 19.8 | 20.1 / 22.2 |
-| Maui.Graphics | 16.7 / 16.7 | 19.0 / 16.8 | 29.6 / 20.0 | 38.1 / 21.1 |
+| .NET MAUI | 16.7 / 16.7 | 16.8 / 32.8 | 18.5 / 18.7 | 19.0 / 19.7 |
+| Skia | 17.6 / 17.4 | 18.2 / 18.4 | 18.8 / 18.9 | 19.7 / 20.6 |
+| Impeller | 17.5 / 17.6 | 18.1 / 18.6 | 19.1 / 19.2 | 19.7 / 20.5 |
+| Maui.Graphics | 16.7 / 16.7 | 16.8 / 16.7 | 19.1 / 18.9 | 24.4 / 24.9 |
+
+### Frame cost
+
+The display clock caps every build at the refresh rate, so it doesn't show how much of each frame was used. Each drawn
+backend's own frame statistics do: the scene's render on the UI thread, and the host's whole frame (render, GPU
+submit, present). On Android the host's time leaves out the wait for a free buffer, when the host is ahead of the
+display. Median ms per frame while scrolling the `ScrollView` page:
+
+| | Skia | Impeller | Maui.Graphics |
+|---|---|---|---|
+| iOS simulator, scene / host | 0.54 / 2.03 | 0.25 / 1.58 | **0.09 / 0.36** |
+| Android emulator, scene / host | 0.31 / 1.78 | 0.16 / 1.81 | **0.11 / 0.67** |
+| Android before the rendering work, scene / host | 2.20 / 3.80 | 2.82 / 4.20 | 1.75 / 23.31 |
+
+## What the drawn backends do for speed
+
+- **Picture cache:** a part of the screen that stays unchanged for two frames is recorded once (an SKPicture, an
+  Impeller display list, a Maui.Graphics recording) and replayed; any change inside it drops the recordings around it.
+  On Android, Maui.Graphics turns each recording into a `RenderNode`: one call a frame instead of one per drawing
+  operation.
+- **Window culling and whole-subtree moves:** a full frame skips what's off screen, and an unchanged part that moves (a
+  scrolled list row) is moved as one box instead of being visited.
+- **Shape shadows:** the shadow of an opaque, clipped shape (a card) is a blurred shape, a cheap draw on the GPU, not a
+  layer blurred every frame.
+- **Fonts read in place:** font files are memory-mapped, not copied into the app's memory. On iOS this took Impeller
+  from 78.8 to 26.8 MB at the first frame, and Maui.Graphics from 120.3 to 38.1 MB.
+
+Each can be turned off to compare, with an environment variable the backend reads at startup:
+`SKIA_PICTURE_CACHE=0`, `SKIA_SHAPE_SHADOWS=0`, the same with `IMPELLER_` and `MG_`, and `MG_RENDER_NODES=0`.
 
 ## App size
 
@@ -119,8 +160,8 @@ The trimmed simulator `.app` (Release, `MtouchLink=Full`) and the signed APK.
 
 | | .NET MAUI | Skia | Impeller | Maui.Graphics |
 |---|---|---|---|---|
-| iOS simulator | **67.7 MB** | 87.7 MB | 82.1 MB | 77.4 MB |
-| Android | **26.4 MB** | 39.3 MB | 35.9 MB | 30.3 MB |
+| iOS simulator | **67.7 MB** | 87.8 MB | 82.1 MB | 77.5 MB |
+| Android | **26.4 MB** | 39.3 MB | 35.9 MB | 30.4 MB |
 
 ## Run it yourself
 
