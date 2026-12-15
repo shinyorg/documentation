@@ -1,0 +1,283 @@
+---
+title: Drawn Controls (write once, every drawn backend)
+description: Write a .NET MAUI control once with Platform.Maui.Drawn and run it on the Skia, Impeller and Microsoft.Maui.Graphics drawn backends and on stock .NET MAUI - drawing through ICanvas, with pointer, keyboard, focus, cursor, screen reader and animation support
+---
+import PlatformSupport from '/src/components/PlatformSupport.astro';
+
+The drawn backends ([Skia](/mauiplatforms/skia/), [Impeller](/mauiplatforms/impeller/) and
+[Microsoft.Maui.Graphics](/mauiplatforms/graphics/)) draw every stock MAUI control themselves. A control of your own,
+or a third-party control that only ships native handlers, needs a handler for each of them. `Platform.Maui.Drawn` lets
+you write that control **once**: it draws through Microsoft.Maui.Graphics' `ICanvas` (which every drawn backend
+implements), and the layer gives it pointer, wheel, keyboard, focus, cursor, screen reader and animation support on
+whichever backend the app runs. The same control also runs on stock .NET MAUI, inside the platform's `GraphicsView`.
+
+The backends themselves stay unchanged: each one gets a small adapter package, and the layer depends on no backend.
+
+<PlatformSupport frameworks={["maui"]} os={["web", "macos", "ios", "android", "linux", "windows"]} />
+
+:::caution[Preview: first release coming]
+The drawn controls layer is a preview. Its first NuGet release will be `0.1.0` (a prerelease first), with its own
+version apart from the backends. Until then, build it from source: the
+[sample gallery](https://github.com/shinyorg/mauiplatforms/tree/main/samples/SampleGallery) uses the source projects.
+:::
+
+| Package | What it is |
+|---|---|
+| `Platform.Maui.Drawn` | The layer: `DrawnView`, `DrawnRenderer`, `DrawnDecorator`, the input and semantics types, and `UseDrawnNative()` for stock .NET MAUI. Depends only on MAUI. |
+| `Platform.Maui.Drawn.Skia` | The adapter for the Skia backend: `UseDrawnSkia()` |
+| `Platform.Maui.Drawn.Impeller` | The adapter for the Impeller backend: `UseDrawnImpeller()` |
+| `Platform.Maui.Drawn.Graphics` | The adapter for the Microsoft.Maui.Graphics backend: `UseDrawnGraphics()` |
+
+**A complete example:** the sample gallery's **Graphics → Drawn Control** page
+([`DrawnControlPage.cs`](https://github.com/shinyorg/mauiplatforms/blob/main/samples/SampleGallery/Pages/Gallery/DrawnControlPage.cs))
+is a knob written once and run by every drawn backend: drag, wheel, arrow keys, Home and End, a focus glow animated
+with `RequestAnimationFrame`, a cursor, and a screen reader value and actions.
+
+## Getting started
+
+Reference the adapter for your backend (it brings `Platform.Maui.Drawn` with it) and add it after the backend's host:
+
+```csharp
+var builder = MauiApp.CreateBuilder();
+builder
+    .UseMauiAppSkiaMacOS(_ => new App())   // any Skia host
+    .UseDrawnSkia();
+// Impeller:            .UseMauiAppImpellerIos(_ => new App()).UseDrawnImpeller();
+// Maui.Graphics:       .UseMauiAppMgAndroid(_ => new App()).UseDrawnGraphics();
+// Stock .NET MAUI:     .UseMauiApp<App>().UseDrawnNative();
+return builder.Build();
+```
+
+`DrawnPlatform.Current.Backend` says which one the app runs on: `"Skia"`, `"Impeller"`, `"Maui.Graphics"` or
+`"Native"`.
+
+## Three ways to draw a control
+
+| You have | Use | Register with |
+|---|---|---|
+| A new control | Subclass [`DrawnView`](#a-new-control-drawnview): it is a MAUI view and its drawing in one class | Nothing more: the adapter handles every `DrawnView` |
+| Someone else's view type, with no handler on the drawn backends | A [`DrawnRenderer`](#someone-elses-view-drawnrenderer): its layout, drawing, input, focus and semantics, optionally hosting MAUI views | `builder.AddDrawnRenderer<TView>(() => new MyRenderer())` |
+| Someone else's content view that the backend already draws, but which needs more (a backdrop blur, an overlay) | A [`DrawnDecorator`](#more-drawing-on-an-existing-view-drawndecorator): drawing under, inside and over the view | `builder.AddDrawnDecorator<TView>(() => new MyDecorator())` |
+
+## A new control: `DrawnView`
+
+Subclass `DrawnView`, draw in `OnDraw`, and override the input you need. A complete rotary knob, from 0 to 100, that
+you can drag, scroll, and drive from the keyboard and a screen reader:
+
+```csharp
+using Microsoft.Maui.Graphics;
+using Microsoft.Maui.Platform.Drawn;
+
+public class Knob : DrawnView
+{
+    public static readonly BindableProperty ValueProperty = BindableProperty.Create(
+        nameof(Value), typeof(double), typeof(Knob), 50.0,
+        coerceValue: static (_, value) => Math.Clamp((double)value, 0, 100),
+        propertyChanged: static (bindable, _, _) => ((Knob)bindable).Invalidate());
+
+    bool dragging;
+
+    public Knob()
+    {
+        IsFocusable = true;                       // Tab reaches it; OnKeyDown gets the keys
+        Cursor = DrawnCursor.Hand;
+        SemanticRole = DrawnSemanticRole.Slider;  // the description comes from SemanticProperties.Description
+    }
+
+    public double Value
+    {
+        get => (double)GetValue(ValueProperty);
+        set => SetValue(ValueProperty, value);
+    }
+
+    protected override Size GetNaturalSize(double widthConstraint, double heightConstraint) => new(120, 120);
+
+    protected override void OnDraw(ICanvas canvas, RectF bounds)
+    {
+        var radius = Math.Min(bounds.Width, bounds.Height) / 2 - 10;
+        var arc = new RectF(bounds.Center.X - radius, bounds.Center.Y - radius, radius * 2, radius * 2);
+        canvas.StrokeLineCap = LineCap.Round;
+        canvas.StrokeSize = 10;
+        canvas.StrokeColor = Colors.Gray.WithAlpha(0.25f);
+        canvas.DrawArc(arc, -135, -405, true, false);
+        canvas.StrokeColor = Color.FromArgb("#4F7CFF");
+        canvas.DrawArc(arc, -135, -(135 + 270 * (float)(Value / 100)), true, false);
+        canvas.FontSize = 22;
+        canvas.DrawString($"{Value:F0}", bounds, HorizontalAlignment.Center, VerticalAlignment.Center);
+    }
+
+    protected override void OnPointerPressed(DrawnPointerEventArgs e) { dragging = true; SetFrom(e.Position); e.Handled = true; }
+    protected override void OnPointerMoved(DrawnPointerEventArgs e) { if (dragging) SetFrom(e.Position); }
+    protected override void OnPointerReleased(DrawnPointerEventArgs e) => dragging = false;
+    protected override void OnPointerCanceled(DrawnPointerEventArgs e) => dragging = false;
+    protected override void OnPointerWheel(DrawnPointerEventArgs e)
+    {
+        // A trackpad's precise deltas turn it smoothly; a mouse wheel's notches step it.
+        Value += e.WheelPrecise ? e.WheelDelta.Y / 4 : Math.Sign(e.WheelDelta.Y) * 2;
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(DrawnKeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowUp" or "ArrowRight": Value += 5; e.Handled = true; break;
+            case "ArrowDown" or "ArrowLeft": Value -= 5; e.Handled = true; break;
+            case "Home": Value = 0; e.Handled = true; break;
+            case "End": Value = 100; e.Handled = true; break;
+        }
+    }
+
+    protected override string? SemanticValue => $"{Value:F0}";
+
+    protected override bool OnSemanticAction(DrawnSemanticAction action)
+    {
+        if (action == DrawnSemanticAction.Increment) Value += 5;
+        else if (action == DrawnSemanticAction.Decrement) Value -= 5;
+        else return false;
+        return true;
+    }
+
+    void SetFrom(Point p)
+    {
+        var degrees = Math.Atan2(p.Y - Height / 2, p.X - Width / 2) * 180 / Math.PI;
+        Value = ((degrees - 135 + 360) % 360) / 270 * 100;
+    }
+}
+```
+
+Use it like any view, in XAML or C#:
+
+```xml
+<local:Knob Value="{Binding Volume}" WidthRequest="180" HeightRequest="180" SemanticProperties.Description="Volume" />
+```
+
+What a `DrawnView` can override and set:
+
+| Member | What it's for |
+|---|---|
+| `OnDraw(ICanvas, RectF)` | The drawing, in the control's coordinates. `Invalidate()` asks for it again on the next frame. |
+| `GetNaturalSize(width, height)` | The size the control wants; `WidthRequest`, `HeightRequest` and the layout still apply. |
+| `OnPointerPressed`, `Moved`, `Released`, `Canceled`, `Entered`, `Exited`, `Wheel` | Mouse, touch and pen, with `Position`, `Device`, `Buttons`, `Modifiers`, `ClickCount`, `WheelDelta` and `WheelPrecise`. Set `Handled` to keep the event from what's under the control. |
+| `OnKeyDown`, `OnKeyUp`, `OnTextInput` | Keys while the control has the focus (`Key` uses the web's key names: `"ArrowUp"`, `"Home"`, `"a"`), and typed text when `AcceptsTextInput` is true. `e.Command` is ⌘ on Apple platforms and Ctrl elsewhere. |
+| `OnFocusChanged(bool)` | The control got or lost the keyboard focus. |
+| `SemanticValue`, `SemanticChecked`, `OnSemanticAction` | What a screen reader reads and the actions it performs (activate, increment, decrement). |
+| `OnHostAttached`, `OnHostDetached` | The control was connected to, or disconnected from, a backend. |
+| `IsFocusable`, `HandlesInput`, `Cursor`, `SemanticRole` | Set in the constructor: whether Tab reaches it, whether presses go to it or through it, the mouse cursor, and what it is to a screen reader. |
+| `RequestAnimationFrame(Action<TimeSpan>)` | Calls back before the next frame with the frame's time; ask again from the callback to animate. |
+
+The backend still applies the view's common properties to the control: background, opacity, transforms, clip, shadow,
+visibility, gesture recognizers and the semantic description and hint.
+
+## Someone else's view: `DrawnRenderer`
+
+A third-party control with only iOS and Android handlers shows nothing on a drawn backend. A `DrawnRenderer` draws it
+there, without changing the control: `VirtualView` is the control, and the renderer has the same drawing, input, focus
+and semantics members as a `DrawnView` (public, as overrides of the renderer).
+
+```csharp
+public sealed class SparklineRenderer : DrawnRenderer
+{
+    Sparkline Line => (Sparkline)VirtualView;
+
+    public override Size Measure(double widthConstraint, double heightConstraint) => new(160, 40);
+
+    public override void Draw(ICanvas canvas, RectF bounds)
+    {
+        var values = Line.Values;
+        if (values.Count < 2)
+            return;
+        var max = values.Max();
+        var path = new PathF();
+        for (var i = 0; i < values.Count; i++)
+        {
+            var point = new PointF(bounds.Width * i / (values.Count - 1), bounds.Height * (1 - (float)(values[i] / max)));
+            if (i == 0) path.MoveTo(point); else path.LineTo(point);
+        }
+        canvas.StrokeColor = Line.Color;
+        canvas.StrokeSize = 2;
+        canvas.DrawPath(path);
+    }
+}
+
+builder.UseMauiAppSkiaIos(_ => new App()).UseDrawnSkia()
+    .AddDrawnRenderer<Sparkline>(static () => new SparklineRenderer());
+```
+
+`OnPropertyChanged(name)` is called for every property MAUI reports to the handler, after the backend has applied its
+own mapping; its default repaints. Read the view's state and subscribe to its events in `OnAttached`, and unsubscribe in
+`OnDetached`.
+
+A renderer can also be **made of MAUI views**: `SetContent(view)` hosts a view the backend already draws (a
+`CollectionView`, a `ScrollView`, a layout) inside the control. That's how Shiny's `StaggeredGrid`,
+`VirtualizedGrid` and `CarouselGallery` run on the drawn backends: their renderers build the same thing from stock
+views. `Measure` and `Arrange` default to measuring and filling with the content.
+
+## More drawing on an existing view: `DrawnDecorator`
+
+When the backend already draws a content view (its background, border, clip and content) but the view needs something
+more, a `DrawnDecorator` adds drawing around the backend's own:
+
+| Override | Drawn |
+|---|---|
+| `DrawBackdrop(IDrawnBackdrop, RectF)` | Before the view's background, with effects that read what the window has already drawn beneath it. Called only while `ReadsBackdrop` is true. |
+| `Draw(ICanvas, RectF)` | Over the background, under the content. |
+| `DrawOverlay(ICanvas, RectF)` | Over the content. |
+| `PaintOverflow` | How far the drawing reaches past the bounds (a glow), so partial repaints cover it. |
+
+`IDrawnBackdrop` has what `ICanvas` has no words for: today a rounded, clipped Gaussian blur of what lies beneath.
+Shiny's `FrostedGlassView` gets its real blur on the drawn backends this way:
+
+```csharp
+public sealed class FrostedGlassDecorator : DrawnDecorator
+{
+    FrostedGlassView Glass => (FrostedGlassView)VirtualView;
+
+    // The backend repaints the glass whenever anything under it changes.
+    public override bool ReadsBackdrop => IsAttached && Glass.BlurRadius > 0;
+
+    public override void DrawBackdrop(IDrawnBackdrop backdrop, RectF bounds)
+        => backdrop.Blur(bounds, (float)Glass.CornerRadius, 0.57735f * (float)Glass.BlurRadius + 0.5f);
+}
+
+builder.AddDrawnDecorator<FrostedGlassView>(static () => new FrostedGlassDecorator());
+```
+
+The blur follows the canvas' transform and clip, so it moves with scrolling and stays inside rounded ancestors.
+`backdrop.IsSupported` is false where a backend can't read its own target back; the area is then left as it is.
+
+## Registration rules
+
+- A view gets the **last** registration whose type it is (the type or a subclass of it), so register a base type before
+  its subclasses. Lookups are type tests: the layer uses no reflection and is trim and AOT friendly.
+- Call `AddDrawnRenderer` and `AddDrawnDecorator` before or after the adapter's `UseDrawn…()`, in any order.
+- On stock .NET MAUI (`UseDrawnNative()`), renderers and decorators aren't used: those views keep their native
+  handlers there.
+
+## Backend-wide hooks: `IDrawnPlatform`
+
+`DrawnPlatform.Current` is the app's backend, for code that needs more than its own control:
+
+| Member | What it does |
+|---|---|
+| `Backend` | `"Skia"`, `"Impeller"`, `"Maui.Graphics"` or `"Native"` |
+| `IsApple` | True on Apple platforms, a browser on a Mac included (⌘ is the command key) |
+| `PreviewKey` | Every window's keys before the focused control sees them, as native platforms deliver accelerators: the hook for keyboard shortcuts |
+| `SetFieldFrame(target, visible)` | Shows or hides the backend's frame and focus ring around an `Entry` or `Editor` (a field drawn inside your own border) |
+| `SetScrollMouseDrag(target, allow)` | Lets a mouse drag a `ScrollView`'s content (a carousel swiped with the mouse); by default only touch and pen drag it |
+
+## On stock .NET MAUI
+
+`UseDrawnNative()` runs `DrawnView` controls on iOS, Android, Mac Catalyst and Windows inside the platform's
+`GraphicsView`, so a control library can ship one control for native and drawn apps alike. There it gets drawing,
+press, drag, release and hover (from `GraphicsView`'s interactions) and animation frames (from a dispatcher timer).
+Keyboard, focus and screen reader support are left to the platform's `GraphicsView`.
+
+## Errors
+
+An exception a control throws while drawing, measuring or handling input doesn't fail the frame. It's traced and raised
+as `DrawnDiagnostics.Unhandled`, with where it happened:
+
+```csharp
+DrawnDiagnostics.Unhandled += (_, e) => logger.LogError(e.Exception, "Drawn control failed in {Where}", e.Where);
+```

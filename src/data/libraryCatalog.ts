@@ -925,6 +925,20 @@ export const categories: CategoryCopy[] = [
                 frameworks: ['maui'],
                 os: ['web', 'macos', 'ios', 'android', 'linux', 'windows'],
             },
+            {
+                label: 'Drawn Controls',
+                tagline: 'Write a control once for Skia, Impeller, Maui.Graphics and stock MAUI',
+                summary: 'A layer for controls of your own, or third-party controls that only ship native handlers: drawn once through Microsoft.Maui.Graphics\' `ICanvas`, with pointer, keyboard, focus, cursor and screen reader support on every drawn backend, and on stock .NET MAUI inside its GraphicsView.',
+                highlights: [
+                    'One control for Skia, Impeller and Microsoft.Maui.Graphics',
+                    'Draws third-party views that only have native handlers',
+                    'Backdrop blur and other effects ICanvas has no words for',
+                    'Preview — first release coming',
+                ],
+                packages: ['Platform.Maui.Drawn', 'Platform.Maui.Drawn.Skia', 'Platform.Maui.Drawn.Impeller', 'Platform.Maui.Drawn.Graphics'],
+                frameworks: ['maui'],
+                os: ['web', 'macos', 'ios', 'android', 'linux', 'windows'],
+            },
         ],
     },
     {
