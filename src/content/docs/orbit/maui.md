@@ -58,6 +58,16 @@ The `<WatchApp>` project is a normal [Shiny.Orbit watch app](/orbit/watch). It n
 | `OrbitWearDevice` | The adb serial to install the Wear OS app on |
 | `OrbitAddSceneManifest` | `false` if you declare your own iOS scene manifest (copy the CarPlay entry from `Shiny.Orbit.Maui.Scene.plist`) |
 
+## Widgets
+
+Add the widget project to the phone app:
+
+```xml
+<WidgetExtension Include="../MyApp.Widgets/MyApp.Widgets.csproj" />
+```
+
+On iOS it's built as a WidgetKit extension for the app's runtime and embedded in `YourApp.app/PlugIns/`, and the App Group `group.<app id>` is added to the app and the extension. On Android (and Windows) the project is referenced. The app writes what the widgets show with `WidgetData` and calls `OrbitWidgets.Reload`. See [Widgets, Complications & Tiles](/orbit/widgets).
+
 ## Without MAUI
 
 A .NET iOS or .NET Android app gets the same features through `IServiceCollection` and the same MSBuild targets:

@@ -829,8 +829,9 @@ export const sidebarTopics = [
           { label: 'CarPlay & Android Auto', link: 'orbit/car', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
           { label: 'Phone ⇄ Watch Messaging', link: 'orbit/companion', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
           { label: '.NET MAUI Integration', link: 'orbit/maui', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-11' },
+          { label: 'Widgets, Complications & Tiles', link: 'orbit/widgets', showNew: true, dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
           { label: 'Custom Controls', link: 'orbit/custom-controls', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
-          { label: 'Release Notes', link: 'orbit/release-notes', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-11' }
+          { label: 'Release Notes', link: 'orbit/release-notes', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-15' }
         ]
       },
       {
