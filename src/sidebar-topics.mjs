@@ -934,6 +934,7 @@ export const sidebarTopics = [
       { label: 'Skia', jumpTo: true, link: 'mauiplatforms/skia', dateCreated: '2026-12-07', dateUpdated: '2026-12-07' },
       { label: 'Impeller', jumpTo: true, link: 'mauiplatforms/impeller', dateCreated: '2026-12-09', dateUpdated: '2026-12-09' },
       { label: 'Microsoft.Maui.Graphics', jumpTo: true, link: 'mauiplatforms/graphics', dateCreated: '2026-12-09', dateUpdated: '2026-12-09' },
+      { label: 'Performance', link: 'mauiplatforms/performance', homenavNote: 'Startup, memory, navigation, scrolling and size for each backend', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
       {
         label: 'Playgrounds',
         homenavNote: 'The MAUI gallery running live in your browser',
