@@ -14,18 +14,18 @@ export const whatsNew: WhatsNewItem[] = [
   {
     date: "2026-12-15",
     title: "Hot Reload and MAUI DevFlow on the drawn backends",
-    tag: "next release",
+    tag: "beta",
     href: "/mauiplatforms/hot-reload/",
     icon: "rocket",
-    description: "<code>dotnet watch</code> (or your IDE) on every host of the web, Skia, Impeller and Microsoft.Maui.Graphics backends: after each update the backend re-measures, re-records and redraws every window, with no app setup. <code>Platform.Maui.Drawn.DevFlow</code> lets <code>maui devflow</code> and its MCP server read the tree, take screenshots and tap, swipe and type in a drawn app, with input sent straight into the scene. Both come with the next release."
+    description: "<code>dotnet watch</code> (or your IDE) on every host of the web, Skia, Impeller and Microsoft.Maui.Graphics backends: after each update the backend re-measures, re-records and redraws every window, with no app setup. <code>Platform.Maui.Drawn.DevFlow</code> lets <code>maui devflow</code> and its MCP server read the tree, take screenshots and tap, swipe and type in a drawn app, with input sent straight into the scene. Out now in Skia and Impeller 0.3.2-beta, Maui.Graphics 0.2.1-beta and Drawn 0.1.0-beta.1; the web backend's hot reload comes with the next <code>Platform.Maui.Web</code> release."
   },
   {
     date: "2026-12-15",
     title: "Drawn controls and Shiny control packages for MAUI Platforms",
-    tag: "preview",
+    tag: "beta",
     href: "/mauiplatforms/shiny-controls/",
     icon: "puzzle",
-    description: "<code>Platform.Maui.Drawn</code> writes a control once for Skia, Impeller, Microsoft.Maui.Graphics and stock MAUI. On it, one <code>Shiny.Maui.Controls.Drawn</code>, <code>Camera.Drawn</code> and <code>MediaElement.Drawn</code> serve every drawn backend, with video and camera drawn in the scene; with the web, Office and tvOS packages they become ten NuGet packages with their own version (<code>controls-v</code> tags, 1.0.0-beta.1 coming)."
+    description: "<code>Platform.Maui.Drawn</code> writes a control once for Skia, Impeller, Microsoft.Maui.Graphics and stock MAUI. On it, one <code>Shiny.Maui.Controls.Drawn</code>, <code>Camera.Drawn</code> and <code>MediaElement.Drawn</code> serve every drawn backend, with video and camera drawn in the scene; with the web, Office and tvOS packages they become ten NuGet packages with their own version (<code>controls-v</code> tags, 1.0.0-beta.1; the drawn layer is 0.1.0-beta.1)."
   },
   {
     date: "2026-12-10",

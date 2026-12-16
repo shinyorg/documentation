@@ -938,8 +938,8 @@ export const sidebarTopics = [
       { label: 'Drawn Controls', jumpTo: true, link: 'mauiplatforms/drawn', homenavNote: 'Write a control once for Skia, Impeller, Maui.Graphics and stock MAUI', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
       { label: 'Shiny Controls', jumpTo: true, link: 'mauiplatforms/shiny-controls', homenavNote: 'Shiny.Maui.Controls, CameraView, MediaElement and Office on the web, drawn and tvOS backends', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
       { label: 'Performance', link: 'mauiplatforms/performance', homenavNote: 'Startup, memory, navigation, scrolling, frame cost and size for each backend', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
-      { label: 'Hot Reload', link: 'mauiplatforms/hot-reload', homenavNote: 'dotnet watch on every host of the web and drawn backends (next release)', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
-      { label: 'MAUI DevFlow', link: 'mauiplatforms/devflow', homenavNote: 'Drive a drawn app with maui devflow and its MCP server (next release)', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
+      { label: 'Hot Reload', link: 'mauiplatforms/hot-reload', homenavNote: 'dotnet watch on every host of the drawn backends (web: next release)', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
+      { label: 'MAUI DevFlow', link: 'mauiplatforms/devflow', homenavNote: 'Drive a drawn app with maui devflow and its MCP server', dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
       {
         label: 'Playgrounds',
         homenavNote: 'The MAUI gallery running live in your browser',
