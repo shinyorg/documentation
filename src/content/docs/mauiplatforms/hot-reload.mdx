@@ -1,0 +1,94 @@
+---
+title: Hot Reload
+description: .NET Hot Reload (dotnet watch or your IDE) on the web (DOM), Skia, Impeller and Microsoft.Maui.Graphics backends - C# and XAML changes redraw the running app on every host, with no app setup
+---
+import PlatformSupport from '/src/components/PlatformSupport.astro';
+
+<PlatformSupport frameworks={["maui"]} os={["web", "macos", "ios", "android", "linux", "windows"]} />
+
+:::caution[Coming in the next release]
+Hot reload support is on a branch of the repository and ships with the next release of the Skia, Impeller,
+Microsoft.Maui.Graphics and web packages. Names and details below may still change.
+:::
+
+.NET Hot Reload works on the [web (DOM)](/mauiplatforms/web/), [Skia](/mauiplatforms/skia/),
+[Impeller](/mauiplatforms/impeller/) and [Microsoft.Maui.Graphics](/mauiplatforms/graphics/) backends: run the app
+with `dotnet watch`, or start a Debug session with hot reload from your IDE, edit C# or XAML, and the running app
+updates. .NET 11 runs the native heads on CoreCLR and the browser on the Mono interpreter, and both apply hot reload
+updates, so it works on every host.
+
+```sh
+cd MyApp.MacOS          # any head: MyApp.iOS, MyApp.Android, MyApp.Web, ...
+dotnet watch
+```
+
+There's nothing to set up in the app.
+
+## What happens on an update
+
+Each backend has a .NET `MetadataUpdateHandler`. After the runtime applies an update, on the UI thread and after MAUI
+11's XAML incremental hot reload has updated its pages, the backend:
+
+1. re-measures every view of every window (code that sizes or arranges views may have changed),
+2. on the drawn backends, drops every recorded drawing (the picture cache) and redraws each window, since drawing code
+   may have changed without any view invalidating,
+3. raises its `Applied` event.
+
+XAML edits go through MAUI 11's XAML incremental hot reload. C# edits to methods that run again (drawing, measuring,
+event handlers, bindings) show on the next frame.
+
+## Pages built in code
+
+A constructor that has already run doesn't run again by itself, so a page built in C# keeps what it built. Either
+re-create what's showing when an update is applied:
+
+```csharp
+public MainPage()
+{
+    InitializeComponent();
+#if DEBUG
+    SkiaHotReload.Applied += _ => Content = BuildContent();   // ImpellerHotReload, MgHotReload, WebHotReload
+#endif
+}
+```
+
+or have every update rebuild each window's page from your app's `CreateWindow` (constructors run again, but
+navigation state is lost):
+
+```csharp
+#if DEBUG
+SkiaHotReload.RestartOnUpdate = true;
+#endif
+```
+
+`RestartOnUpdate` is also turned on by the environment variable `MAUI_HOTRELOAD_RESTART=1`, so you can choose it per
+session without changing code: `MAUI_HOTRELOAD_RESTART=1 dotnet watch`.
+
+| Backend | Class | Namespace |
+|---|---|---|
+| Skia | `SkiaHotReload` | `Microsoft.Maui.Platform.Skia` |
+| Impeller | `ImpellerHotReload` | `Microsoft.Maui.Platform.Impeller` |
+| Microsoft.Maui.Graphics | `MgHotReload` | `Microsoft.Maui.Platform.MauiGraphics` |
+| Web (DOM) | `WebHotReload` | `Microsoft.Maui.Platform.Web` |
+
+Each has `event Action<Type[]?> Applied` (raised on the UI thread with the updated types, when the runtime gives them)
+and `bool RestartOnUpdate`. The galleries use `Applied` to re-create the page showing.
+
+## Hosts
+
+| Host | What you need |
+|---|---|
+| Web (browser) | Nothing: `dotnet watch` in the web head |
+| macOS | Nothing. .NET 11's default registrar (`trimmable-static`) refuses hot reload, so the host package switches non-Release builds to `partial-static` (the default before .NET 11) unless you set `Registrar` yourself |
+| iOS simulator | Nothing: the simulator's Debug defaults allow it |
+| iOS device | Hot reload needs the `partial-static` registrar and an untrimmed app. Under `dotnet watch` (which sets `DOTNET_WATCH=1`) the host package sets `Registrar=partial-static` and `MtouchLink=None` for non-Release builds; from an IDE pass `-p:MauiHotReload=true`. Other Debug device builds keep the defaults, since an untrimmed device build is larger and slower to deploy |
+| Android, Windows, Linux | Nothing |
+
+Values you set yourself (`Registrar`, `MtouchLink`) are never overridden.
+
+## Release builds
+
+Nothing of it runs in Release: the runtime calls the handler only when it applies an update, and trimming removes it
+with the handler attribute. Wrap your own `Applied` and `RestartOnUpdate` code in `#if DEBUG` so it's trimmed too.
+
+The [Apple TV (tvOS)](/mauiplatforms/tvos/) backend isn't covered yet.

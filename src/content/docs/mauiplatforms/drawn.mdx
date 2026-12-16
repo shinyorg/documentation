@@ -16,9 +16,11 @@ The backends themselves stay unchanged: each one gets a small adapter package, a
 <PlatformSupport frameworks={["maui"]} os={["web", "macos", "ios", "android", "linux", "windows"]} />
 
 :::caution[Preview: first release coming]
-The drawn controls layer is a preview. Its first NuGet release will be `0.1.0` (a prerelease first), with its own
-version apart from the backends. Until then, build it from source: the
+The drawn controls layer is a preview. `Platform.Maui.Drawn` and its three adapters are NuGet packages with their own
+version, released by `drawn-vX.Y.Z` tags apart from the backends; the first release will be `0.1.0` (a prerelease
+first). Until then, build it from source: the
 [sample gallery](https://github.com/shinyorg/mauiplatforms/tree/main/samples/SampleGallery) uses the source projects.
+Each adapter depends on its backend's newest released version.
 :::
 
 | Package | What it is |
@@ -27,7 +29,10 @@ version apart from the backends. Until then, build it from source: the
 | `Platform.Maui.Drawn.Skia` | The adapter for the Skia backend: `UseDrawnSkia()` |
 | `Platform.Maui.Drawn.Impeller` | The adapter for the Impeller backend: `UseDrawnImpeller()` |
 | `Platform.Maui.Drawn.Graphics` | The adapter for the Microsoft.Maui.Graphics backend: `UseDrawnGraphics()` |
-| `Shiny.Maui.Controls.Drawn` | [Shiny.Maui.Controls](/controls/) on every drawn backend: `UseShinyControlsDrawn()` (see [below](#shiny-controls-on-the-drawn-backends)) |
+| `Platform.Maui.Drawn.DevFlow` | [MAUI DevFlow](/mauiplatforms/devflow/) on every drawn backend: `AddMauiDevFlowAgent()`, Debug only (coming in the next release) |
+
+The Shiny controls built on this layer (`Shiny.Maui.Controls.Drawn`, `.Camera.Drawn` and `.MediaElement.Drawn`) are
+released with the repository's other Shiny packages: see [below](#shiny-controls-on-the-drawn-backends).
 
 **A complete example:** the sample gallery's **Graphics → Drawn Control** page
 ([`DrawnControlPage.cs`](https://github.com/shinyorg/mauiplatforms/blob/main/samples/SampleGallery/Pages/Gallery/DrawnControlPage.cs))
@@ -247,23 +252,66 @@ builder.AddDrawnDecorator<FrostedGlassView>(static () => new FrostedGlassDecorat
 The blur follows the canvas' transform and clip, so it moves with scrolling and stays inside rounded ancestors.
 `backdrop.IsSupported` is false where a backend can't read its own target back; the area is then left as it is.
 
+## Video and camera: `DrawnVideoView`
+
+`IDrawnPlatform.Media` (`Microsoft.Maui.Platform.Drawn.Media`) is the host's video players and cameras, wrapped by each
+adapter over its backend's own media: `CreatePlayer()` returns an `IDrawnMediaPlayer` (open, play, pause, seek,
+volume, rate, loop, picture-in-picture, Now Playing) and `Camera` an `IDrawnCamera` (devices, sessions, photos,
+recordings and luma frames for analyzers). It's null on a host without them and on stock .NET MAUI.
+
+A `DrawnVideoView` shows a player's or camera session's picture inside the scene. Each frame is drawn like an image, so
+anything drawn over the view sits on top of it, and the view's clip, transforms and opacity apply:
+
+```csharp
+using Microsoft.Maui.Platform.Drawn;
+using Microsoft.Maui.Platform.Drawn.Media;
+
+var player = DrawnPlatform.Current.Media?.CreatePlayer();
+if (player is not null)
+{
+    var video = new DrawnVideoView { Source = player.Video, Aspect = DrawnVideoAspect.Fill };
+    player.Open(DrawnMediaSource.FromUrl("https://example.com/clip.mp4"));
+    player.Loop = true;
+    player.Play();
+}
+```
+
+| Property | What it does |
+|---|---|
+| `Source` | The `IDrawnVideoSource`: a player's `Video`, or a camera session's picture |
+| `Aspect` | `Fit` (letterboxed, the default), `Fill` (cropped) or `Stretch` |
+| `Mirror` | Flip it horizontally (null: the source decides, as a front camera does) |
+| `ColorMatrix` | A 4×5 colour matrix applied to every frame (the camera's filters) |
+| `Mask`, `DrawMask`, `MaskColor` | `Inside` shows the video only where `DrawMask` draws (video inside letters, as VideoText does); `KnockOut` covers it with a `MaskColor` sheet with the mask cut out of it. `InvalidateMask()` redraws the mask |
+
+For a view that looks for an interface on its own handler (Shiny's `CameraView` finds its controller there, so a
+renderer registered for it would be replaced), derive a handler from `DrawnViewHandler<TView>`: the adapter builds its
+node and it draws a `DrawnRenderer`. `IDrawnHost.FullScreenWindow` is the window's fullscreen where the host has one
+(macOS, iOS, the browser).
+
 ## Shiny controls on the drawn backends
 
-`Shiny.Maui.Controls.Drawn` is built on this layer: it gives the Shiny controls that only ship native handlers a drawn
-version, once for every backend. `StaggeredGrid`, `VirtualizedGrid` and `CarouselGallery` are drawn with ordinary MAUI
-views, `FrostedGlassView` gets a real backdrop blur, and the Gantt chart's bar drags, the borderless text fields and
-editor, and keyboard shortcuts work, and in a browser files dropped on the page reach the `IFileDropService`. Call it
-after `UseShinyControls()` and the backend's adapter:
+Three Shiny packages are built on this layer, once for every drawn backend:
+
+| Package | Registration | What it adds |
+|---|---|---|
+| `Shiny.Maui.Controls.Drawn` | `UseShinyControlsDrawn()` | `StaggeredGrid`, `VirtualizedGrid` and `CarouselGallery` drawn with ordinary MAUI views, `FrostedGlassView` with a real backdrop blur, the Gantt chart's bar drags, borderless text fields and editor, keyboard shortcuts, and in a browser the window file drop (`IFileDropService`) |
+| `Shiny.Maui.Controls.Camera.Drawn` | `UseShinyCameraDrawn()`, instead of `UseShinyCamera()` | `CameraView` with its preview drawn in the scene |
+| `Shiny.Maui.Controls.MediaElement.Drawn` | `UseShinyMediaElementDrawn()`, instead of `UseShinyMediaElement()` | `MediaElement` and `VideoText` with the video drawn in the scene |
 
 ```csharp
 builder
     .UseMauiAppSkiaIos(_ => new App())
     .UseShinyControls()
     .UseDrawnSkia()            // or UseDrawnImpeller(), UseDrawnGraphics()
-    .UseShinyControlsDrawn();
+    .UseShinyControlsDrawn()
+    .UseShinyCameraDrawn()
+    .UseShinyMediaElementDrawn();
 ```
 
-It's built against one Shiny.Maui.Controls version (the package's dependency): use that version.
+They're released with the repository's other `Shiny.Maui.Controls.*` packages (`controls-v` tags), each built against
+one Shiny.Maui.Controls version (the package's dependency): use that version. Details, and the web and Office
+packages: [Shiny Controls on MAUI Platforms](/mauiplatforms/shiny-controls/).
 
 ## Registration rules
 
@@ -284,6 +332,8 @@ It's built against one Shiny.Maui.Controls version (the package's dependency): u
 | `PreviewKey` | Every window's keys before the focused control sees them, as native platforms deliver accelerators: the hook for keyboard shortcuts |
 | `SetFieldFrame(target, visible)` | Shows or hides the backend's frame and focus ring around an `Entry` or `Editor` (a field drawn inside your own border) |
 | `SetScrollMouseDrag(target, allow)` | Lets a mouse drag a `ScrollView`'s content (a carousel swiped with the mouse); by default only touch and pen drag it |
+| `Media` | The host's video players and cameras ([above](#video-and-camera-drawnvideoview)), or null |
+| `Automation` | Window bounds, snapshots and input sent into the scene, for test tools such as [MAUI DevFlow](/mauiplatforms/devflow/#for-tool-authors-idrawnautomation) (coming in the next release) |
 
 ## On stock .NET MAUI
 
