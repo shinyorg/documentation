@@ -1,0 +1,120 @@
+---
+title: TV Apps (Preview)
+---
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Preview">
+TV support is a preview. It works on the Apple TV simulator and the Android TV emulator, and it isn't in the NuGet packages yet: the TV SDK is imported from the Orbit repository. A TV look for Android TV (`androidx.tv.material3`), video, Top Shelf and device signing are still to come.
+</Aside>
+
+One C# project builds a tvOS app and an Android TV app, with the same MVU program you'd write for a watch. On a TV the input is a remote, so Orbit adds a **focus contract**: the renderer moves focus natively, and your program names the focusable views, hears where focus goes, and can move it.
+
+## Project setup
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0;net11.0-android</TargetFrameworks>
+    <RootNamespace>Counter.Tv</RootNamespace>
+    <OrbitTvProgram>CounterApp</OrbitTvProgram>
+    <ApplicationTitle>Orbit Counter</ApplicationTitle>
+    <ApplicationId>com.mycompany.counter.tv</ApplicationId>
+  </PropertyGroup>
+
+  <Import Project="path/to/orbit/sdk/Shiny.Orbit.Tv.props" />
+
+  <ItemGroup>
+    <ProjectReference Include="path/to/orbit/src/Shiny.Orbit.Watch/Shiny.Orbit.Watch.csproj" />
+  </ItemGroup>
+
+  <Import Project="path/to/orbit/sdk/Shiny.Orbit.Tv.targets" />
+</Project>
+```
+
+- **The program** is a `WatchProgram<TModel, TMsg>` for now (a `TvProgram` comes later). `OrbitTvProgram` names it; `OrbitTvAppFactory` names a static method returning `OrbitApp` instead.
+- **Per-platform code:** `#if TVOS` and `#if ANDROIDTV`.
+
+| Target framework | Builds | Rendered by |
+|---|---|---|
+| `net11.0` | a tvOS app | SwiftUI |
+| `net11.0-android` | an Android TV app | Jetpack Compose |
+
+```bash
+dotnet build -f net11.0                      # → bin/Debug/tv-simulator/<App>.app
+dotnet build -f net11.0 -t:Run               # build, install and launch on an Apple TV simulator
+dotnet build -f net11.0-android -t:Install "-p:AdbTarget=-s <serial>"
+```
+
+## tvOS
+
+Your C# is compiled with **NativeAOT** into a static library and linked with the SwiftUI renderer and the Swift host into a tvOS `.app`. Unlike watchOS, .NET ships NativeAOT runtime packs for tvOS, so nothing is restamped. There is no JIT and no interpreter in the app.
+
+| Property | Meaning |
+|---|---|
+| `TvTarget` | `simulator` (default) or `device` (untested) |
+| `TvSimulator` | Name or UDID of the Apple TV simulator for `-t:Run` |
+| `TvMinimumOSVersion` | Default 17.0 |
+| `CodesignKey` | Signing identity; ad-hoc (`-`) by default |
+| `<TvSwift Include="*.swift" />` | Your own Swift, compiled into the app |
+
+On the simulator, a Release build is 8.3 MB, the first render comes about 250 ms after launch, and a button press turns into a patch in under 1.5 ms. Those are simulator figures on a Mac; a real Apple TV hasn't been measured yet.
+
+`Preferences` and `WatchDevice` work on tvOS. Haptics and the phone link are accepted and do nothing.
+
+## Android TV
+
+The `net11.0-android` head is a .NET Android app. The SDK generates the launcher activity with the leanback launcher category, and marks the touchscreen and leanback features as not required. It renders with Orbit's phone Compose renderer, so it looks like a phone app for now.
+
+There's no launcher banner yet, so the app doesn't appear on the TV home row. Start it with `adb shell am start -n <package>/<activity>`.
+
+## Focus
+
+The renderer owns focus. A remote press moves it natively, with no round trip through `Update`, and your program is told what happened.
+
+```csharp
+public override View View(Model model) =>
+    Navigation(model.Stack.Select(p => PageView(p, model)), depth => new Msg.PopTo(depth))
+        .FocusedKey(Bind(model.Focus, key => new Msg.Focused(key)))
+        .OnPlayPauseCommand(On(new Msg.PlayPause()));
+
+View HomePage(Model model) =>
+    new List(
+        Row("Counter", new Msg.Push(Page.Counter)).FocusKey("home.counter"),
+        Row("Settings", new Msg.Push(Page.Settings)).FocusKey("home.settings"))
+    .NavigationTitle("Home");
+
+View CounterPage(Model model) =>
+    new HStack(
+        Button("−", new Msg.Decrement()).FocusKey("counter.minus"),
+        Button("+", new Msg.Increment()).FocusKey("counter.plus").DefaultFocus())
+    .FocusSection()
+    .OnMoveCommand(On<MoveDirection>(d => new Msg.Moved(d)));
+```
+
+| Modifier | What it does | tvOS | Android TV |
+|---|---|---|---|
+| `.FocusKey(key)` | Names a focusable view. Only keyed views are restored and reported. | `@FocusState` | `FocusRequester` + `onFocusChanged` |
+| `.DefaultFocus()` | Takes focus when its page first appears | ✅ | ✅ |
+| `.FocusSection()` | Groups focusable views, so a move into the group lands inside it | `focusSection()` | `focusGroup()` |
+| `.OnFocusChange(bool)` | Focus entered or left this view or anything inside it | ✅ | ✅ |
+| `.FocusedKey(binding)` | Two-way binding to the focused key: reports each move, and a new key from the model moves focus | ✅ | ✅ |
+| `.OnExitCommand(action)` | Menu (Apple TV) or Back (Android TV). Handling it replaces the default back. | `onExitCommand` | `BackHandler` |
+| `.OnPlayPauseCommand(action)` | The play/pause button | `onPlayPauseCommand` | media keys |
+| `.OnMoveCommand(direction)` | A D-pad move. Reported only: focus still moves. | `onMoveCommand` | D-pad keys |
+
+- **Use keys, not node ids.** Node ids are structural and change when the page does; a key stays the same.
+- **Restoration is automatic.** The renderer remembers the last focused key on each page of a model-driven navigation stack, and puts focus back on it when you return to that page.
+- **Every page starts focused.** SwiftUI focuses the first view by itself, and the Compose renderer does the same, top first. `DefaultFocus` and restoration take precedence.
+- **One `FocusedKey` per app.** Put it on the root view. Watches and touch screens ignore all of these modifiers.
+
+## Testing
+
+- **Android TV:** drive the emulator with `adb shell input keyevent KEYCODE_DPAD_UP` (also `DOWN`, `LEFT`, `RIGHT`, `CENTER`, `KEYCODE_BACK` and `KEYCODE_MEDIA_PLAY_PAUSE`).
+- **tvOS:** the simulator takes no remote input from the command line. Replay events with `ORBIT_WATCH_AUTOMATION`, as on the [watch](/orbit/watchos#testing-on-the-simulator). To move focus, send the `FocusedKey` binding's event:
+
+  ```bash
+  SIMCTL_CHILD_ORBIT_WATCH_AUTOMATION='wait;0$0=home.settings;0.0.1;wait;0=1' \
+  xcrun simctl launch <tv udid> <bundle id>
+  ```
+
+  Remote presses, Menu and play/pause can only be tried by hand for now: in Device Hub, the arrow keys move focus, Return selects and Escape is Menu.
