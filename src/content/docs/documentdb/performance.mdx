@@ -32,6 +32,31 @@ Rule of thumb: any property you put in a `.Where(...)` predicate that runs more 
 
 Every index adds one B-tree write per `Insert` / `Update` / `Upsert` / `BatchInsert`. Five indexes ≈ 6× the write cost of an unindexed table. Index the things you query; don't index defensively.
 
+## Reuse filters on hot paths
+
+Every query translates its `Where` predicate before it runs, and for a cheap query that translation is a real share of the time. A [compiled filter](/documentdb/querying/#compiled-filters) translates once and binds new values per call. String filters do the same automatically once the [parse cache](/documentdb/querying/#filter-strings-are-parsed-once) has seen the text.
+
+Translation alone (building the SQL with `ToQueryString`, no database call), for a four-clause predicate:
+
+| Form | Time | Allocated |
+|---|---:|---:|
+| LINQ closure | 4.1 µs | 11.6 KB |
+| Compiled LINQ filter | 0.79 µs | 5.4 KB |
+| Interpolated string (cached) | 0.92 µs | 6.0 KB |
+| Compiled string filter | 0.90 µs | 5.6 KB |
+| String with new text each call (uncached) | 9.7 µs | 13.1 KB |
+
+End to end on SQLite with 1,000 documents:
+
+| Query | LINQ closure | Compiled filter |
+|---|---:|---:|
+| Primary-key lookup | 5.6 µs / 7.3 KB | 3.7 µs / 4.9 KB |
+| Four-clause filter, first page of 10 | 288 µs / 19.9 KB | 285 µs / 13.9 KB |
+
+The lookup is about a third faster. The paged filter scans rows, so the database dominates and the gain is mostly fewer allocations. The benchmarks are `QueryTranslationBenchmarks` and `CompiledFilterBenchmarks` in the repository's `benchmarks` project (BenchmarkDotNet short job, Apple M-series, .NET 11).
+
+The cost to avoid is building filter *text* per call, such as `"age >= " + minAge`. Every distinct string is a parse-cache miss. Use an interpolated `Where($"age >= {minAge}")` or a compiled filter instead. It is parsed once and its values are bound as parameters.
+
 ## Use `BatchInsert` for bulk loads
 
 `BatchInsert` is dramatically faster than a loop of `Insert` calls. It chunks the collection into **500-row multi-row `INSERT` statements** inside a single transaction with prepared command reuse. For PostgreSQL specifically, this matters more than anywhere else — round-trip cost dominates a per-row loop.

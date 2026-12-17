@@ -537,6 +537,64 @@ var open = await store.Query<User>()
 
 An interpolated string literal binds to this overload in preference to the raw `Where(string)` overload, so the two coexist: pass a plain `string` variable (e.g. the raw `?filter=` text) to use the parsed-string form, and an interpolated `$"..."` to capture values safely.
 
+### Filter strings are parsed once
+
+String filters are cached. The first `Where("…")` or `Where($"…")` with a given filter text parses it, and later calls with the same text reuse the parse. An interpolated filter is cached once per *argument shape* (each value's type, or null), and each call only coerces its values into place. You don't have to do anything to get this, and it is why an interpolated filter costs about the same as a compiled one. The cache holds up to 1,024 filters and starts over when it fills, so building filter text per request (instead of using holes) still works, it just re-parses.
+
+### Build-time checks for filter strings
+
+The `Shiny.DocumentDb` package includes an analyzer that checks filter strings it can see at compile time: a constant `Where("…")`, an interpolated `Where($"…")` and a string `CompiledFilter.Create`. It warns about mistakes that would otherwise throw when the query is built:
+
+| Id | Reports |
+|---|---|
+| `DDB010` | A field path that doesn't resolve on the document type (`nmae == 'x'`, `home.town`). Fields match by C# or `[JsonPropertyName]` name, case-insensitively, as at runtime. |
+| `DDB011` | Text the filter lexer rejects: an unterminated string, a character such as `#`. |
+| `DDB012` | A call to a function the grammar doesn't have (`shout(name)`). |
+| `DDB013` | A compiled-filter placeholder past its argument count (`{1}` in a one-argument filter). |
+
+They are warnings. To fail the build on them, set the severity in `.editorconfig`, for example `dotnet_diagnostic.DDB010.severity = error`. Filters assembled at runtime, and paths through types the analyzer can't see into (a C# union, `object`, an interface, a collection), aren't checked.
+
+## Compiled filters
+
+A query on a hot path translates the same predicate on every call: it walks the expression tree, resolves JSON paths and reads captured values. A **compiled filter** does that work once and only binds new values per call, the way EF Core's compiled queries do. Declare one as a `static readonly` field and pass its arguments to `Where`:
+
+```csharp
+static readonly CompiledFilter<User, int> AdultsOver =
+    CompiledFilter.Create((User u, int minAge) => u.Age >= minAge);
+
+static readonly CompiledFilter<User, string?, int> ByEmailAndAge =
+    CompiledFilter.Create((User u, string? email, int minAge) => u.Email == email && u.Age >= minAge);
+
+var adults = await store.Query<User>().Where(AdultsOver, 18).ToList();
+var page = await store.Query<User>()
+    .Where(ByEmailAndAge, email, 30)
+    .OrderBy(u => u.Name)
+    .Paginate(0, 20)
+    .ToList();
+```
+
+The lambda's first parameter is the document and the others are the arguments (up to four; `CompiledFilter.Create((User u) => …)` takes none). A compiled filter is just a `Where` clause: it combines with other `Where`s using AND and works with every builder call and terminal (`Count`, `Any`, `ExecuteUpdate`, `Project`, `GroupBy` and so on).
+
+The same is available for the string grammar, with positional `{n}` placeholders where a literal would go. A placeholder can be used more than once, and one inside a quoted literal is just text:
+
+```csharp
+static readonly CompiledFilter<User, int, string> OlderNotNamed =
+    CompiledFilter.Create<User, int, string>("age >= {0} and name != {1} and nickname != {1}");
+
+var users = await store.Query<User>().Where(OlderNotNamed, 30, "Bob").ToList();
+```
+
+Arguments behave as they would if you had captured them in a one-off predicate:
+
+- **Null** collapses the comparison to a null test, so `u.Email == email` with `email = null` matches documents without an email.
+- **A collection** argument used as `ids.Contains(u.Id)` becomes an `IN` set. An empty collection matches nothing.
+- **A member of an argument** works too: `(User u, AgeRange r) => u.Age >= r.Min && u.Age <= r.Max`.
+- **Enums** bind the same way: by name when the property is stored as a string, by number otherwise.
+
+On the relational providers (SQLite, SQL Server, PostgreSQL, MySQL, MariaDB, Oracle, DuckDB, CockroachDB) the predicate is translated once per store and each call binds its values into it. The SQL is identical to what the one-off predicate produces. Every other provider runs the same predicate with the values filled in, so a compiled filter works everywhere and is faster on relational stores. A few arguments need their value at translation time: a geometry, a Lucene query, a distance, or arithmetic between an argument and a constant (`u.Age > minAge + 1`, which is folded to one value). These still work, but are translated on every call. So is any filter on a type with [field encryption](/documentdb/encryption/), so the encryption rewrite sees the values.
+
+How much it saves depends on how much of the call is translation. A primary-key lookup on SQLite drops from about 5.6 µs to 3.7 µs. A query that scans rows is dominated by the database, so it gains a little speed and about 30% fewer allocations. See [Performance](/documentdb/performance/#reuse-filters-on-hot-paths) for the numbers.
+
 ## Set membership — `WhereIn` / `WhereNotIn`
 
 `WhereIn(selector, values)` filters to documents whose property is one of an **in-memory collection** of values (the `IN` pattern); `WhereNotIn` is its complement (`NOT IN`). The collection is passed as a single value and lowered to each store's native construct — relational `IN (…)`, Cosmos `IN`, MongoDB `$in`, LiteDB/IndexedDB in-memory — rather than being expanded into the query text, so one call behaves identically across every provider.
