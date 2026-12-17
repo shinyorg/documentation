@@ -821,18 +821,19 @@ export const sidebarTopics = [
         jumpTo: true,
         dateUpdated: '2026-12-10',
         items: [
-          { label: 'Getting Started', link: 'orbit/', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-11' },
+          { label: 'Getting Started', link: 'orbit/', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-17' },
           { label: 'Programs, Commands & Subscriptions', link: 'orbit/mvu', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
-          { label: 'Watch Apps', link: 'orbit/watch', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-11' },
+          { label: 'Watch Apps', link: 'orbit/watch', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-17' },
           { label: 'watchOS', link: 'orbit/watchos', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
           { label: 'Wear OS', link: 'orbit/wearos', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
-          { label: 'TV Apps (Preview)', link: 'orbit/tv', showNew: true, dateCreated: '2026-12-16', dateUpdated: '2026-12-16' },
+          { label: 'TV Apps (Preview)', link: 'orbit/tv', showNew: true, dateCreated: '2026-12-16', dateUpdated: '2026-12-17' },
           { label: 'CarPlay & Android Auto', link: 'orbit/car', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
           { label: 'Phone ⇄ Watch Messaging', link: 'orbit/companion', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
-          { label: '.NET MAUI Integration', link: 'orbit/maui', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-11' },
-          { label: 'Widgets, Complications & Tiles', link: 'orbit/widgets', showNew: true, dateCreated: '2026-12-15', dateUpdated: '2026-12-15' },
+          { label: '.NET MAUI Integration', link: 'orbit/maui', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-17' },
+          { label: 'Notifications', link: 'orbit/notifications', showNew: true, dateCreated: '2026-12-17', dateUpdated: '2026-12-17' },
+          { label: 'Widgets, Complications & Tiles', link: 'orbit/widgets', showNew: true, dateCreated: '2026-12-15', dateUpdated: '2026-12-17' },
           { label: 'Custom Controls', link: 'orbit/custom-controls', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
-          { label: 'Release Notes', link: 'orbit/release-notes', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-16' }
+          { label: 'Release Notes', link: 'orbit/release-notes', showNew: true, dateCreated: '2026-12-10', dateUpdated: '2026-12-17' }
         ]
       },
       {

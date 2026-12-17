@@ -24,7 +24,7 @@ builder.Services.AddSingleton<StationService>();
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Shiny.Orbit.Maui" Version="1.0.0-beta" />
+  <PackageReference Include="Shiny.Orbit.Maui" Version="1.0.0-beta.1" />
   <ProjectReference Include="../MyApp.Contracts/MyApp.Contracts.csproj" />
   <WatchApp Include="../MyApp.Watch/MyApp.Watch.csproj" />
 </ItemGroup>
@@ -66,7 +66,7 @@ Add the widget project to the phone app:
 <WidgetExtension Include="../MyApp.Widgets/MyApp.Widgets.csproj" />
 ```
 
-On iOS it's built as a WidgetKit extension for the app's runtime and embedded in `YourApp.app/PlugIns/`, and the App Group `group.<app id>` is added to the app and the extension. On Android (and Windows) the project is referenced. The app writes what the widgets show with `WidgetData` and calls `OrbitWidgets.Reload`. See [Widgets, Complications & Tiles](/orbit/widgets).
+On iOS it's built as a WidgetKit extension for the app's runtime and embedded in `YourApp.app/PlugIns/`, and the App Group `group.<app id>` is added to the app and the extension. On Android the project is referenced. The app writes what the widgets show with `WidgetData` and calls `OrbitWidgets.Reload`. See [Widgets, Complications & Tiles](/orbit/widgets).
 
 ## Without MAUI
 
