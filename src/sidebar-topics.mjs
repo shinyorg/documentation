@@ -281,7 +281,7 @@ export const sidebarTopics = [
       {
         label: 'Universal Hubs',
         jumpTo: true,
-        dateUpdated: '2026-11-27',
+        dateUpdated: '2026-12-18',
         items: [
           { label: 'Getting Started', showNew: false, link: 'universalhubs/', dateCreated: '2026-10-12', dateUpdated: '2026-11-26' },
           { label: 'Contracts & Source Generator', showNew: false, link: 'universalhubs/contracts', dateCreated: '2026-10-02', dateUpdated: '2026-11-26' },
@@ -299,9 +299,10 @@ export const sidebarTopics = [
             ]
           },
           { label: 'Dynamic Hubs', showNew: false, link: 'universalhubs/dynamic-hubs', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
+          { label: 'Mesh', showNew: true, link: 'universalhubs/mesh', dateCreated: '2026-12-18', dateUpdated: '2026-12-18' },
           { label: 'How It Works', showNew: false, link: 'universalhubs/how-it-works', dateCreated: '2026-10-12', dateUpdated: '2026-11-26' },
           { label: 'Upgrading from BluetoothLE Hubs', showNew: false, link: 'universalhubs/upgrading', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
-          { label: 'Release Notes', showNew: false, link: 'universalhubs/release-notes', dateCreated: '2026-10-12', dateUpdated: '2026-11-26' }
+          { label: 'Release Notes', showNew: false, link: 'universalhubs/release-notes', dateCreated: '2026-10-12', dateUpdated: '2026-12-18' }
         ]
       },
       {

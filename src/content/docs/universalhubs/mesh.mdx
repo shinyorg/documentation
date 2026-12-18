@@ -1,0 +1,196 @@
+---
+title: Mesh
+description: Devices out of each other's range talk through the ones between them - signed messages hop device to device over BLE, Multipeer, Nearby and HTTP, with catch-up after a split, acked direct messages, requests, files and media channels across hops.
+---
+import NugetDownloads from '/src/components/NugetDownloads.astro';
+
+| | |
+|---------|---------|
+| Mesh | <NugetDownloads name="Shiny.UniversalHubs.Mesh" /> |
+
+A hub is a star: one device hosts it and the others connect to it, so everyone must be in range of the host.
+`Shiny.UniversalHubs.Mesh` removes that limit. Every device is a **node**: it hosts the mesh's link hub and connects to a
+few neighbours' hubs, and messages hop from neighbour to neighbour. A hiker at the back of the trail reaches the one at the
+front through everyone in between.
+
+Each link is an ordinary hub connection over whichever transports you give the mesh (Bluetooth LE, Multipeer, Nearby or
+HTTP), so discovery, transport priority, the acceptor and the rest of the library carry on working.
+
+## Setup
+
+```csharp
+// a node is its key pair: keep it across launches
+var identity = MeshIdentity.LoadOrCreate(Path.Combine(FileSystem.AppDataDirectory, "mesh.key"));
+
+builder.Services.AddUniversalServer(server => server
+    .Multipeer("fieldnet")
+    .Nearby("com.acme.fieldnet")
+    .Mesh("fieldnet", identity, mesh => mesh
+        // the link hub: neighbours connect to this node through these
+        .Hub(hub => hub
+            .UseMultipeer()
+            .UseNearby()
+            .UseBluetoothLE(ServiceUuid, MeshCharacteristicUuid))
+        // how this node finds and dials neighbours: the client side of the same transports
+        .Links(o => o
+            .UseMultipeer("fieldnet")
+            .UseNearby("com.acme.fieldnet")
+            .UseBluetoothLE(ServiceUuid, MeshCharacteristicUuid))
+        .Configure(o => o.MaxNeighbors = 4)
+        .Topic<ChatPost, FieldChat>("chat", FieldJson.Default.ChatPost)
+        .Topic<Position, FieldChat>("pos", FieldJson.Default.Position, ttl: 2)
+        .Request<WhoIs, Profile, FieldChat>("whois", FieldJson.Default.WhoIs, FieldJson.Default.Profile)
+        .Files<FieldChat>(Path.Combine(FileSystem.AppDataDirectory, "received"))
+        .MediaChannels()));
+```
+
+Then start it:
+
+```csharp
+var mesh = services.GetRequiredService<IMesh>();
+await mesh.Start();   // starts the link hub, then finds and links up with neighbours
+```
+
+`Mesh(...)` adds the link hub under the mesh's name and registers `IMesh`. The
+server's other hubs, transports and acceptor are untouched; a server is part of one mesh at most. Platform setup is
+that of the transports you use.
+
+## Your Logic
+
+Message types are records with source-generated JSON (AOT safe). Each topic is a name and a type. Handlers are resolved from
+DI, and registered as singletons when they aren't already:
+
+```csharp
+public record ChatPost(string Channel, string Author, string Text);
+public record Position(double Latitude, double Longitude);
+public record WhoIs;
+public record Profile(string Name, string Role);
+
+[JsonSerializable(typeof(ChatPost))]
+[JsonSerializable(typeof(Position))]
+[JsonSerializable(typeof(WhoIs))]
+[JsonSerializable(typeof(Profile))]
+public partial class FieldJson : JsonSerializerContext;
+
+
+public class FieldChat(IMesh mesh, ChatStore store, MapState map, Me me)
+    : IMeshHandler<ChatPost>, IMeshHandler<Position>, IMeshRequestHandler<WhoIs, Profile>, IMeshFileHandler
+{
+    public Task Post(string text) => mesh.Broadcast(new ChatPost("general", me.Name, text));
+    public Task Whisper(string nodeId, string text) => mesh.SendTo(nodeId, new ChatPost("dm", me.Name, text));
+
+    public Task OnMessage(MeshMessage<ChatPost> m, CancellationToken ct)
+        => store.Add(m.From, m.Sequence, m.Body, m.Hops);
+
+    public Task OnMessage(MeshMessage<Position> m, CancellationToken ct)
+    {
+        map.Update(m.From, m.Body, m.Sent);
+        return Task.CompletedTask;
+    }
+
+    public Task<Profile> OnRequest(MeshMessage<WhoIs> request, CancellationToken ct)
+        => Task.FromResult(new Profile(me.Name, me.Role));
+
+    public ValueTask<bool> Accept(MeshFileOffer offer, CancellationToken ct) => ValueTask.FromResult(offer.Size < 20_000_000);
+    public Task Received(MeshReceivedFile file, CancellationToken ct) => store.AddPhoto(file.From, file.FilePath);
+}
+```
+
+`MeshMessage<T>` carries the `Body`, who wrote it (`From`, a node id), the author's `Sequence`, how many links it crossed
+(`Hops`), when it was `Sent` and whether it `IsBroadcast`. A topic registered with `Topic<T>(name, typeInfo)` (no handler)
+is one this node only sends; `Request<TRequest, TResult>(...)` is one it only asks.
+
+## Sending
+
+| | |
+|---|---|
+| `Broadcast(body)` | Every node within the topic's `ttl` (`DefaultTtl`, 8). Kept, so neighbours that link up later catch up on it. Completes once handed to the neighbours. |
+| `SendTo(nodeId, body)` | One node. Completes when it acks, or throws `MeshDeliveryException` after `DeliveryTimeout` (30 seconds). |
+| `Ask<TRequest, TResult>(nodeId, request)` | One node's answer. A handler that throws fails the call with `MeshRequestException` (with `RemoteErrorType`). |
+| `SendFile(nodeId, path, name, progress)` | A file, piece by piece, every piece acked; the node's `IMeshFileHandler` decides first, and the file is checked against its SHA-256. |
+| `OpenMediaChannel(nodeId)` | A packet pipe (`IHubMediaChannel`) across the hops. The node must allow it with `MediaChannels()`. |
+
+`Neighbors` and `NeighborsChanged` show the links, and `Nodes` shows the nodes heard from lately with the way to each
+(`Via`, `Hops`). `MediaChannelOpened` raises the channels other nodes open.
+
+## How Messages Travel
+
+- **Broadcasts flood.** A node passes each one on to every neighbour except the one it came from, until its `ttl` runs
+  out. A node passes each message on once, so floods never loop.
+- **Everything else follows a route.** A node learns the way to another from its traffic: the neighbour that node's
+  messages came in through, over the fewest hops. Direct messages, requests and file pieces go that way first; a **retry
+  floods**, so a route that broke since doesn't stop them. Retries start after `RetryInterval` (1 second), doubling up
+  to 8 times that, until `DeliveryTimeout`. A node asked twice answers once, and sends the same answer again.
+- **In order per author.** Each author's broadcasts, and its direct messages to one node, are handed to your handlers in
+  the order it sent them. One that came early waits up to `OrderingWindow` (2 seconds) for the gap to fill, then goes
+  anyway. Handlers run one message at a time; requests run concurrently.
+- **Catch-up after a split.** Nodes keep broadcasts (`StoreCapacity` 1000, `StoreLifetime` 1 hour). When a link opens,
+  each side says what it has from each author, and the other sends what is missing, still within each message's `ttl`.
+  Two groups that drifted apart and meet again share what they said meanwhile.
+- **Media packets** are routed, never acked, stored or retried: best effort, like UDP.
+
+## Links
+
+A node keeps up to `MaxNeighbors` links (4), dialing the nodes it finds until it has them; the rest of the mesh is
+reached through them. When two nodes dial each other at the same time they keep one link. A full node still takes a node
+that has **no links at all**, and drops a neighbour that has others to make room, so a newcomer is never stranded
+beside a busy node.
+
+A link that drops is gone; the node links up again when it sees the neighbour, and catch-up covers what was missed.
+
+## Trust
+
+- **Every message is signed.** A node is its `MeshIdentity`, an ECDSA P-256 key pair. Its node id is the start of the
+  public key's SHA-256, so an id can't be claimed without the key. Each message carries its author's key and signature
+  over everything but the hop fields (`Ttl`, `Hops`, retry number), so a relay can drop or delay a message, but not
+  forge or change it.
+- **A link proves both ends.** Before a link opens, each side signs the other's random challenge with its key.
+- **Who may be a neighbour** is the universal server's acceptor (`server.Accept(...)`), asked as for any hub. The dialer puts its node id in the `mesh.node` handshake property (a claim, proven straight after).
+- **Whose messages to believe** is `mesh.Trust(...)` (`IMeshTrust`), asked once per author (again after
+  `TrustLifetime`). A message from an author it refuses is neither handed to your handlers nor passed on.
+
+```csharp
+mesh.Trust((nodeId, publicKey, ct) => ValueTask.FromResult(members.Contains(nodeId)));
+```
+
+Signatures don't encrypt: relays can read what they pass on. Encrypt the body yourself when it matters, and pick
+encrypted transports for the hops.
+
+## Options
+
+| Option | Default | |
+|---|---|---|
+| `MaxNeighbors` | 4 | Links kept, both ways |
+| `DefaultTtl` | 8 | Links a message may cross, unless its topic says otherwise |
+| `OrderingWindow` | 2 s | How long an early message waits for the gap before it |
+| `DeliveryTimeout` | 30 s | How long `SendTo`, `Ask`, a file piece or opening a media channel keeps trying |
+| `RetryInterval` | 1 s | The first retry's wait; doubles up to 8 times |
+| `StoreCapacity` / `StoreLifetime` | 1000 / 1 h | Broadcasts kept for catch-up |
+| `RouteLifetime` | 2 min | How long a route is trusted without traffic confirming it |
+| `TrustLifetime` | 5 min | How long an `IMeshTrust` answer is kept |
+| `FileChunkSize` / `FileWindow` | 16 KB / 8 | File piece size, and pieces waiting for acks at once |
+| `FileIdleTimeout` | 2 min | A file being received with no piece for this long is dropped |
+
+## The Wire
+
+The mesh has its own versioned wire, `MeshProtocol.Version`: the link hub's contract, the envelope and what its
+signature covers, and the mesh's own topics (`mesh.*`, which app topics can't use). Nodes of different versions don't
+link. Topics travel by name, so renaming one breaks older nodes.
+
+## Sample
+
+[`samples/Sample.Mesh`](https://github.com/shinyorg/hubs/tree/main/samples/Sample.Mesh) (Android, iOS) puts every part of
+the mesh on a screen: a room every phone posts to, the nodes it has heard from with their hops and route, and per node a
+note (acked), a ping (request and reply), a file and a five-second media stream that counts what was lost. Run it on
+three phones in a line, the two ends out of each other's range, to watch the middle one relay.
+
+## Several Connections to One Hub
+
+The mesh dials each neighbour with its own client, made by `IUniversalHubClientFactory<T>`. Your apps can use it too, to
+hold connections to several hosts of the same hub at once:
+
+```csharp
+services.AddUniversalHubClientFactory<IGameHub>("game", o => o.UseHttp("_game._tcp").UseMultipeer("game"));
+
+var client = factory.Create();   // a new client, with its own transports and connection
+```

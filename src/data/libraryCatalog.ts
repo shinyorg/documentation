@@ -233,7 +233,7 @@ export const categories: CategoryCopy[] = [
                     'Merged discovery, ordered fallback and resume',
                     'Files, media channels and dynamic hubs on every transport',
                 ],
-                packages: ['Shiny.UniversalHubs', 'Shiny.UniversalHubs.BluetoothLE', 'Shiny.UniversalHubs.Http', 'Shiny.UniversalHubs.Multipeer', 'Shiny.UniversalHubs.Nearby'],
+                packages: ['Shiny.UniversalHubs', 'Shiny.UniversalHubs.BluetoothLE', 'Shiny.UniversalHubs.Http', 'Shiny.UniversalHubs.Multipeer', 'Shiny.UniversalHubs.Nearby', 'Shiny.UniversalHubs.Mesh'],
                 frameworks: ['dotnet', 'maui'],
                 os: ['android', 'ios', 'macos'],
             },
