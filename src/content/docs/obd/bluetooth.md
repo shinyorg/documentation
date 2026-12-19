@@ -4,7 +4,7 @@ title: Classic Bluetooth Transport (SPP)
 
 `Shiny.Obd.Bluetooth` connects to ELM327-compatible adapters over **classic** Bluetooth (BR/EDR) —
 RFCOMM and the Serial Port Profile. That is what the ELM327 v1.5 "Bluetooth" clones, the OBDLink LX,
-Vgate iCar BT and Veepeak BT speak. They are not BLE devices, so [`Shiny.Obd.Ble`](/client/obd/ble)
+[Vgate iCar Pro BT3.0](https://www.vgatemall.com/products-detail/i-11/) and Veepeak BT speak. They are not BLE devices, so [`Shiny.Obd.Ble`](/client/obd/ble)
 never sees them in a scan, however long it runs.
 
 It is built on [Shiny.Bluetooth](https://github.com/shinyorg/shiny) (7.0.0+).

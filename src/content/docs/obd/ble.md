@@ -82,7 +82,7 @@ never completed did not reach the adapter, and leaves nothing to wait out.
 |---------|---------|-----------|------------|
 | ELM327 BLE clones | `FFF0` | `FFF1` | `FFF2` |
 | OBDLink MX+ | Varies | Varies | Varies |
-| Vgate iCar Pro | Varies | Varies | Varies |
+| [Vgate iCar Pro BLE 4.0](https://www.vgatemall.com/products-detail/i-9/) | Varies | Varies | Varies |
 
 :::tip
 If the defaults don't work, use a BLE scanner app (like nRF Connect) to discover the correct service and characteristic UUIDs for your specific adapter.
