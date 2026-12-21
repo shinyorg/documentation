@@ -14,19 +14,21 @@ A hub is a way into your app for other devices. This page says what the library 
 | HTTP on a local network | **Only when you set up TLS** on the HttpServer |
 | Bluetooth L2CAP | When you opt in: `SecureL2CapLink`, `SecureFileTransfers`, `SecureMediaChannels` |
 | Bluetooth GATT | **No** |
+| Any of them, between [paired devices](#pairing-devices) | Always |
 
-Without TLS, anyone on the same Wi-Fi can read hub traffic over HTTP, and change it. The same goes for Bluetooth and anyone
+Without TLS or pairing, anyone on the same Wi-Fi can read hub traffic over HTTP, and change it. The same goes for Bluetooth and anyone
 in radio range. Don't send passwords or tokens over those links.
 
 ## Who Gets In
 
 **A hub is open to anyone who can reach it** unless you guard it. That's right for a party game and wrong for most other
-things, so a hub with neither guard logs a warning when it starts.
+things, so a hub with no guard logs a warning when it starts.
 
 - [`server.Accept(...)`](/universalhubs/hosting/) decides before a session exists, on every transport, with what that transport
   can vouch for: the HTTP request, Nearby's digits, a Multipeer certificate, the Bluetooth bond.
 - `hub.ValidateClient(...)` sees the client's handshake.
 - [`hub.RequireUser()`](#signing-in) refuses anyone who isn't signed in.
+- [`hub.RequirePairing()`](#pairing-devices) refuses devices that aren't paired with this one.
 - `hub.AllowAnyone()` says the hub is meant to be open.
 
 A client's name and handshake properties are only what it claims. What your acceptor returns as `HostProperties` is what you
@@ -55,7 +57,7 @@ public Task<string> WhoAmI() => Task.FromResult(this.Context.User!.FindFirst("na
 ```
 
 - **`Context.User`** is the `ClaimsPrincipal` you returned. Without a token it is the HTTP request's own login, if there is one,
-  and otherwise `null`. `hub.RequireUser()` refuses clients without a user.
+  then the paired device, and otherwise `null`. `hub.RequireUser()` refuses clients without a user.
 - **`Context.UserId`**, which `Clients.User(id)` addresses, is the user's name identifier or `sub` claim, else the name, unless
   you set `GetUserId`.
 - **The order** is `Accept`, then `Authenticate`, then `ValidateClient`, which sees the user in `info.User`.
@@ -66,11 +68,11 @@ public Task<string> WhoAmI() => Task.FromResult(this.Context.User!.FindFirst("na
 ### Only Over Encrypted Links
 
 Anyone who reads a token can use it, so the client refuses to connect over a link others can read, and tries its next
-transport. These count as encrypted: `https`, Multipeer, Nearby, a [secure Bluetooth link](/universalhubs/bluetoothle/), and a
-host on the same device. `o.AllowUnencryptedToken()` sends it anyway, for development.
+transport. These count as encrypted: `https`, Multipeer, Nearby, a [secure Bluetooth link](/universalhubs/bluetoothle/), any link
+between [paired devices](#pairing-devices), and a host on the same device. `o.AllowUnencryptedToken()` sends it anyway, for development.
 
 Encrypted isn't the same as knowing who is at the other end. Over Multipeer, Nearby and Bluetooth, anyone can advertise a host
-with your hub's name. Only `https` with a real certificate rules that out by itself.
+with your hub's name. Only `https` with a real certificate and pairing rule that out.
 
 ### When a Token Expires
 
@@ -85,6 +87,67 @@ The host reads the expiry from the token's `exp` claim, or from the `HubSignIn` 
 Shortly before then it asks the client, which calls your `AccessToken` again. The connection carries on when the new token is
 good and for the same user. Otherwise it ends with `HubDisconnectReason.SignInExpired`. A client that comes back after a dropped
 link has to show a good token too.
+
+## Pairing Devices
+
+Two devices with no server between them can pair, the way Bluetooth headphones do. Both people compare a six-digit code, once.
+From then on the devices recognize each other, and **everything between them is encrypted, on every transport**: calls, pushes,
+files, media and tokens.
+
+```csharp
+// client
+services.AddSingleton<IHubKeyStore, SecureKeys>();
+services.AddUniversalHubClient<IChatHub>("chat", o => o
+    .Pairing(p => p.Confirm((device, code, ct) => ui.Ask($"Does {device} show {code}?", ct)))
+    .UseBluetoothLE(ServiceUuid, CharacteristicUuid));
+
+// host
+services.AddSingleton<IHubKeyStore, SecureKeys>();
+services.AddUniversalServer(server => server
+    .Pairing(p => p.Confirm((device, code, ct) => ui.Ask($"Does {device} show {code}?", ct)))
+    .AddHub<ChatHub>("chat", hub => hub
+        .RequirePairing()
+        .UseBluetoothLE(ServiceUuid, CharacteristicUuid)));
+```
+
+- **Compare the codes for real.** Someone in between can copy a device's name, but can't make both devices show the same code.
+  Return `true` only when a person said so.
+- **A client with `Pairing` never falls back.** It refuses a host that can't pair. A hub with `RequirePairing()` refuses a client
+  that isn't paired. Without it, the hub takes both.
+- **`Context.User`** is the paired device, unless a token or an HTTP login says who the person is. `Context.UserId` is the device's
+  id, worked out from the key it proves it has. Its name is only what it calls itself.
+- **`IHubPairings`** lists the devices you know. `Forget(id)` removes one and disconnects it.
+- **One question at a time.** While one device is pairing, others are told to wait. People get two minutes (`p.Timeout(...)`).
+- **A client that comes back** after a dropped link is recognized without asking.
+- **Not in a browser.** .NET has no key exchange there. Use `https`.
+
+Pairing doesn't hide that two devices are talking, when, or how much, nor what a host advertises.
+
+### Where the Keys Go
+
+Each device has a private key, which your app keeps through an `IHubKeyStore`. On phones, use the platform's secure storage. With
+MAUI that is:
+
+```csharp
+public class SecureKeys : IHubKeyStore
+{
+    public async ValueTask<byte[]?> Load(string name, CancellationToken ct)
+        => await SecureStorage.Default.GetAsync(name) is { } value ? Convert.FromBase64String(value) : null;
+
+    public async ValueTask Save(string name, byte[] value, CancellationToken ct)
+        => await SecureStorage.Default.SetAsync(name, Convert.ToBase64String(value));
+}
+```
+
+`HubKeyFiles(folder)` keeps them in files only the current user can read, for desktop apps and servers. If the key is lost, the
+device is a new one to everybody, and has to pair again. A [mesh node](/universalhubs/mesh/) can keep its key in the same store.
+
+### How It Works
+
+It is the [Noise](https://noiseprotocol.org/noise.html) `XX` handshake with P-256, AES-GCM and SHA-256, all from .NET, with new
+keys for each connection. So a stolen device can't open what was recorded before. The code comes from the whole handshake and a
+random number from each side. The host commits to its number before it sees the client's, so someone in between gets one guess
+in a million, with two people looking.
 
 ## Coming Back After a Dropped Link
 
