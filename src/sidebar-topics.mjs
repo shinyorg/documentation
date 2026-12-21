@@ -287,7 +287,7 @@ export const sidebarTopics = [
           { label: 'Contracts & Source Generator', showNew: false, link: 'universalhubs/contracts', dateCreated: '2026-10-02', dateUpdated: '2026-11-26' },
           { label: 'Hosting', showNew: false, link: 'universalhubs/hosting', dateCreated: '2026-10-12', dateUpdated: '2026-11-26' },
           { label: 'Connecting Clients', showNew: false, link: 'universalhubs/client', dateCreated: '2026-10-12', dateUpdated: '2026-11-26' },
-          { label: 'Files & Media Channels', showNew: false, link: 'universalhubs/files', dateCreated: '2026-10-02', dateUpdated: '2026-11-26' },
+          { label: 'Files, Media & Streams', showNew: false, link: 'universalhubs/files', dateCreated: '2026-10-02', dateUpdated: '2026-12-21' },
           {
             label: 'Transports',
             items: [

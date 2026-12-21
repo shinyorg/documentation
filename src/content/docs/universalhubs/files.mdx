@@ -1,10 +1,168 @@
 ---
-title: Files & Media Channels
-description: Move files between a hub host and its clients with progress, and stream live audio and video over a media channel - on every transport.
+title: Files, Media & Streams
+description: Take and return files, live audio and video, and streams in hub methods, on every transport.
 ---
 
-Hub messages are right for moves, commands and state. Files (photos, logs, recordings) and live media get their own
-channels, so they don't queue behind hub calls or go through the serializer. Both work on every transport:
+A hub method can take or return a file, live media or a stream like any other value. They travel beside the call, so a large
+one doesn't hold up the hub's other messages, and they work the same over every transport, Bluetooth GATT included.
+
+```csharp
+[UniversalHubContract]
+public interface IAlbumHub
+{
+    Task<string> Upload(HubFile photo, string album);
+    Task<HubFile> Download(string photoId);
+    Task<HubMedia> JoinCall(string callId);
+    Task<int> Track(IAsyncEnumerable<GpsPoint> points);
+}
+```
+
+There is nothing to turn on. A hub without such methods takes no files.
+
+## Files
+
+```csharp
+// client
+var photo = HubFile.FromPath(path, "image/jpeg");
+photo.Progress += (_, p) => this.Progress = p.Fraction ?? 0;
+var id = await client.Hub.Upload(photo, "Holidays");
+
+await using var file = await client.Hub.Download(id);
+await file.SaveTo(Path.Combine(FileSystem.CacheDirectory, "photo.jpg"));
+```
+
+```csharp
+// host
+public class AlbumHub(IAlbumStore store) : UniversalHub<IAlbumHub>
+{
+    public async Task<string> Upload(HubFile photo, string album)
+    {
+        if (photo.ContentType != "image/jpeg")
+            throw new HubException("Photos only");   // before reading: nothing of it is sent
+
+        var id = Guid.NewGuid().ToString("N");
+        await photo.SaveTo(store.PathOf(id));
+        return id;
+    }
+
+    public Task<HubFile> Download(string photoId)
+        => Task.FromResult(HubFile.FromPath(store.PathOf(photoId)));
+}
+```
+
+| Member | |
+|---|---|
+| `HubFile.FromPath(path, contentType, properties)` | A file on this device |
+| `HubFile.FromStream(stream, name, length, contentType, properties)` | Whatever a stream holds. The file disposes it |
+| `OpenRead()` | The content as it arrives. Read it once |
+| `SaveTo(path)` | Writes it to disk. The file appears under that name once all of it is there |
+| `Name`, `Length`, `ContentType`, `Properties` | What the sender says about it. `Length` is `null` when the sender doesn't know |
+| `Progress`, `Completion` | On both sides |
+
+- **Nothing moves until it is read.** A method that throws first costs the client nothing, and one that stops halfway stops
+  the sender.
+- **A slow reader slows the sender.** Neither side holds more than a small part of the file in memory.
+- **A dropped link doesn't lose it.** When the client comes back within the
+  [resume window](/universalhubs/how-it-works/), the file goes on from where it was and the call completes as if nothing
+  happened. This needs a file on disk or a stream that can seek; any other stream fails with the link. A file on disk that
+  changes in the meantime fails too, so two versions are never joined.
+- **Timeouts** only count while nothing moves, so a long upload doesn't run into `RequestTimeout`.
+- **`Name` is only the sender's word.** It never has a folder in it, but choose your own name for what you store.
+- One file for each call. For several, make several calls: they share the link fairly, and one that fails doesn't take the
+  others with it.
+
+The largest file a client may send is 100 MB. `hub.Files(maxSize)` changes that for one hub, and `null` lifts it.
+
+## Live Media
+
+`HubMedia` is a two-way pipe of packets, for audio, video or anything else live. The method returns it (or takes it), and it
+stays open until either side disposes it or the connection ends.
+
+```csharp
+// client
+await using var call = await client.Hub.JoinCall(callId);
+_ = Task.Run(async () =>
+{
+    await foreach (var packet in call.Receive())
+        Play(packet.From, packet.Data);
+});
+await call.Send(audioFrame);
+```
+
+A group call takes one line on the host. Everyone in a room hears everyone else, and `packet.From` says who it is:
+
+```csharp
+public class CallHub(IHubMediaRooms rooms) : UniversalHub<ICallHub>
+{
+    public Task<HubMedia> JoinCall(string callId)
+        => Task.FromResult(rooms.Get(callId).Join(this.Context.ConnectionId));
+}
+```
+
+To handle the packets yourself, return a `HubMedia` of your own:
+
+```csharp
+public Task<HubMedia> Listen()
+{
+    var media = new HubMedia();
+    _ = Task.Run(() => this.Stream(media));
+    return Task.FromResult(media);
+}
+```
+
+| Mode | |
+|---|---|
+| `HubMediaMode.Live` (default) | What arrives is recent. When the link or the reader is behind, the oldest packets go. `Dropped` is raised on the side that dropped them: a good moment to send a video key frame |
+| `HubMediaMode.Reliable` | Every packet arrives, in order, and `Send` waits for room |
+
+- `RelayTo(other)` passes everything on to another `HubMedia`.
+- Media doesn't come back after a dropped link. Call the method again once `Status` is `Connected`.
+- `hub.Media(maxPacketSize, maxOpen)` sets the largest packet (64 KB) and how many one client may have open (4).
+- The packets are yours: the library moves them and never looks inside.
+
+## Streams From the Client
+
+A method that takes an `IAsyncEnumerable<T>` reads it as the client produces it:
+
+```csharp
+public async Task<int> Track(IAsyncEnumerable<GpsPoint> points)
+{
+    var count = 0;
+    await foreach (var point in points)
+    {
+        await this.Save(point);
+        count++;
+    }
+    return count;
+}
+```
+
+```csharp
+var count = await client.Hub.Track(gps.WhenReading());   // any IAsyncEnumerable<GpsPoint>
+```
+
+- A method can take a stream and return one: `IAsyncEnumerable<string> Transcribe(IAsyncEnumerable<byte[]> audio)`.
+- Items waiting together are sent together. A host that reads slowly makes the client's `foreach` wait.
+- Returning early ends the client's enumeration, and an exception in it fails the call.
+- A stream ends with its link. It counts against `hub.MaxConcurrentStreams(...)`.
+- For live audio, prefer `HubMedia`: a stream never drops an item, so it falls behind on a slow link.
+
+## What Can't Work
+
+The generator reports these as `SUH013`: a file, media or stream inside another type or in an event, more than one file or
+stream in a call, a one-way (`void`) call that takes one, and a stream inside a `Task`.
+
+[Client calls](/universalhubs/contracts/#client-calls-host--client-with-an-answer) can take and return files and media too,
+but not streams.
+
+## The Older API
+
+:::caution
+`EnableFileTransfers`, `UploadFile`, `DownloadFile`, `EnableMediaChannels` and `OpenMediaChannel` still work in v4 and are
+marked obsolete. They go in the next major version. See [Upgrading to v4](/universalhubs/upgrading-v4/#files-and-media).
+:::
+
+Files and media channels of the older API move like this:
 
 | Transport | Files | Media channels |
 |---|---|---|
@@ -13,9 +171,9 @@ channels, so they don't queue behind hub calls or go through the serializer. Bot
 | [Multipeer](/universalhubs/multipeer/) | Multipeer resources | Session messages |
 | [Nearby](/universalhubs/nearby/) | Nearby file payloads | Channel messages |
 
-## File Transfers
+### File Transfers
 
-### Host
+#### Host
 
 ```csharp
 builder.Services.AddUniversalServer(server => server
@@ -44,7 +202,7 @@ host.FileTransferProgress += (_, e) => Console.WriteLine($"{e.FileName} {e.Progr
 - **The same rules on every transport.** `HubFileTransferOptions` has `AllowUploads`, `AllowDownloads` (both `true`),
   `OverwriteExistingUploads` (`true`) and `MaxUploadSize` (no limit).
 
-#### Custom handling over Bluetooth LE
+##### Custom handling over Bluetooth LE
 
 To serve L2CAP transfers from a database, generate content on the fly, or route per client, register an
 `IBleFileHandler`. It takes over BLE file transfers entirely, and every request must be accepted or rejected:
@@ -70,7 +228,7 @@ public class FileHandler : IBleFileHandler
 builder.Services.AddSingleton<IBleFileHandler, FileHandler>();
 ```
 
-### Client
+#### Client
 
 ```csharp
 if (client.CanTransferFiles)
@@ -100,13 +258,13 @@ if (client.CanTransferFiles)
 | Android | API 29+ |
 | Windows | No |
 
-## Media Channels
+### Media Channels
 
 A media channel is an ordered, two-way pipe of raw binary packets beside each hub connection. Use it for live audio and
 video, or any steady stream of packets. Hub calls go through the serializer and, over BLE, through GATT at a few KB/s,
 so they suit neither.
 
-### Host
+#### Host
 
 ```csharp
 builder.Services.AddUniversalServer(server => server
@@ -132,7 +290,7 @@ if (channel != null)
 - A client has at most one channel. A new one replaces the old.
 - The channel closes when the client disconnects or drops, when the hub stops, or when either side disposes it.
 
-### Client
+#### Client
 
 ```csharp
 if (client.CanOpenMediaChannel)
@@ -152,7 +310,7 @@ if (client.CanOpenMediaChannel)
   L2CAP). `OpenMediaChannel` then throws `NotSupportedException`. A refused channel throws `HubException`.
 - The channel closes when the hub connection ends. While still connected, call `OpenMediaChannel` again to reopen it.
 
-### The Channel
+#### The Channel
 
 `IHubMediaChannel` is the same on both sides and every transport:
 
@@ -164,8 +322,3 @@ if (client.CanOpenMediaChannel)
 | `IsOpen` / `Completion` | `Completion` completes when the channel closes, for any reason |
 | `ConnectionId` | The client's connection id on the host, `null` on the client |
 | `DisposeAsync()` | Closes the channel at both ends |
-
-The packet format is yours: add sequence numbers and timestamps as your media needs. The library moves whole packets in
-order and never looks inside. The [sample](https://github.com/shinyorg/hubs/tree/main/samples)'s calls show one way to
-use it: its packets carry signalling and media, the host relays calls between its clients, video is latest-wins, and
-audio is PCM16 over Wi-Fi and IMA ADPCM over Bluetooth.
