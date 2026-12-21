@@ -44,6 +44,9 @@ builder.Services.AddUniversalServer(server => server
 | `MaxClients(n)` | The most clients at once, across every transport. 8 unless set, `null` for no limit |
 | `ValidateClient(info => ...)` | Sees the client's handshake (`Name`, `AppVersion`, `Properties`). Return a reason to refuse, or `null` to accept. It also sees a rename |
 | `Serializer(serializer)` | This hub's own [serializer](/universalhubs/contracts/#serialization) |
+| `MaxConcurrentCalls(n, waiting)`, `MaxConcurrentStreams(n)`, `CallsInOrder()` | [How much one client may have running](#call-limits) |
+| `DetailedErrors()` | Sends clients every exception's message. For [development](#errors) |
+| `AllowAnyone()` | The hub is meant to be [open](/universalhubs/security/#who-gets-in): no warning when it starts |
 
 - **A hub's name** is how clients ask for it on every transport: 1 to 64 letters, digits, `.`, `_` and `-`, starting
   with a letter or digit. Clients register the same name.
@@ -62,6 +65,8 @@ builder.Services.AddUniversalServer(server => server
 | `ResumeBufferSize` | 128 | Pushes kept for a held client |
 | `GetUserId` | the signed-in name | Which [user](#users) a connection belongs to |
 | `ClientCallTimeout` | 30 seconds | How long the host waits for a client to answer a [client call](/universalhubs/contracts/#client-calls-host--client-with-an-answer). Zero or less waits as long as the client stays connected |
+| `HandshakeTimeout` | 10 seconds | How long a peer that connected has to send its handshake. The time your acceptor takes doesn't count. Zero or less waits forever |
+| `MaxPendingHandshakes` | 32 | How many peers may be connected without a finished handshake, for each hub over HTTP and for each transport otherwise. One more drops the oldest |
 | `EnableFileTransfers(dir, ft => ...)` | off | [File transfers](/universalhubs/files/) on every transport |
 | `AuthorizeFile` | `null` | A gate for file transfers on every transport. Return `false` to refuse |
 | `EnableMediaChannels(maxPacketSize)` | off | [Media channels](/universalhubs/files/#media-channels) on every transport |
@@ -218,7 +223,18 @@ public override Task OnRenamedAsync(string? previousName)
 An exception thrown by a hub method reaches the caller as a `HubRemoteException` (with `RemoteErrorType` and
 `Message`). The connection stays up.
 
-`RemoteErrorType` is the exception's class name, unless the hub throws a `HubRemoteException` itself. Then the caller
+**Only a `HubException`'s message is sent.** Any other exception can hold file paths or database details, so the caller gets
+"The call failed (error 3b2849ce)" and the type `HubCallFailed`; the same id is in the host's log, next to the real error.
+That also goes for `OnConnectedAsync`, `OnRenamedAsync`, `ValidateClient` and `GetUserId`.
+
+```csharp
+throw new HubException("That seat is taken");                 // the caller reads this
+throw new InvalidOperationException("seat row 4 locked");     // the caller doesn't
+```
+
+`hub.DetailedErrors()` sends every exception's type and message. Use it only while developing.
+
+A `HubException`'s `RemoteErrorType` is its class name, unless the hub throws a `HubRemoteException` itself. Then the caller
 gets its `RemoteErrorType`, so a hub relaying someone else's error keeps that error's type:
 
 ```csharp
@@ -226,6 +242,46 @@ throw new HubRemoteException("GameRule", "Not your turn");   // the caller's Rem
 ```
 
 `HubRemoteException.TypeOf(exception)` gives the type a caller is told, for transports of your own.
+
+### Call Limits
+
+Each client may have 16 calls running at once. The next 64 wait their turn, in the order they were made, and past that a
+call fails with a `HubRemoteException` whose `RemoteErrorType` is `HubRemoteException.TooManyCalls`. Streams have a limit of
+16 of their own, so long-running ones don't use up the calls. Pings, cancels and answers to client calls never wait.
+
+```csharp
+hub.MaxConcurrentCalls(32, waiting: 128)     // null for no limit
+hub.CallsInOrder()                           // one call at a time for each client, in the order it made them
+```
+
+Without `CallsInOrder`, calls sent back to back overlap and can finish in any order.
+
+:::caution
+With `CallsInOrder`, a method must not wait for something that needs another call from the same client, such as a client call
+whose handler calls the hub back. That call would wait for the method, and the method for it.
+:::
+
+### Metrics and Traces
+
+A `Meter` and an `ActivitySource`, both named `Shiny.UniversalHubs` (`HubDiagnostics.Name`), cost next to nothing until
+something listens:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithMetrics(x => x.AddMeter(HubDiagnostics.Name))
+    .WithTracing(x => x.AddSource(HubDiagnostics.Name));
+```
+
+| Metric | |
+|---|---|
+| `shiny.hubs.connections` | Clients connected, held ones included |
+| `shiny.hubs.call.duration` | How long calls and streams ran; its count is the number of calls, and `error.type` marks the failed ones |
+| `shiny.hubs.call.refused` | Calls refused because the client had too many |
+| `shiny.hubs.push.sent` | Pushes, one for each client they went to |
+| `shiny.hubs.io`, `shiny.hubs.queued` | Bytes in and out, and bytes waiting to be sent (not over Bluetooth GATT) |
+| `shiny.hubs.client.round_trip` | A client's pings to its host |
+
+Tags name the hub, method and transport, never a connection or a user.
 
 ## Outside a Hub: IHubContext
 
