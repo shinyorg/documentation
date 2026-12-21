@@ -26,10 +26,65 @@ things, so a hub with neither guard logs a warning when it starts.
 - [`server.Accept(...)`](/universalhubs/hosting/) decides before a session exists, on every transport, with what that transport
   can vouch for: the HTTP request, Nearby's digits, a Multipeer certificate, the Bluetooth bond.
 - `hub.ValidateClient(...)` sees the client's handshake.
+- [`hub.RequireUser()`](#signing-in) refuses anyone who isn't signed in.
 - `hub.AllowAnyone()` says the hub is meant to be open.
 
 A client's name and handshake properties are only what it claims. What your acceptor returns as `HostProperties` is what you
 decided, and the client can't forge it.
+
+## Signing In
+
+If your app already has accounts, its users can sign in to a hub with the access token they have. It works the same on every
+transport, and in a browser:
+
+```csharp
+// client: asked for at each connect, so return a current one, or null when nobody is signed in
+services.AddUniversalHubClient<IChatHub>("chat", o => o
+    .AccessToken(ct => auth.GetToken(ct))
+    .UseHttp("_chat._tcp"));
+
+// host: who the token belongs to, or null to refuse it
+services.AddUniversalServer(server => server
+    .Authenticate(async (token, ct) => await tokens.Validate(token, ct))
+    .AddHub<ChatHub>("chat", hub => hub
+        .RequireUser()
+        .UseHttp("_chat._tcp")));
+
+// hub
+public Task<string> WhoAmI() => Task.FromResult(this.Context.User!.FindFirst("name")!.Value);
+```
+
+- **`Context.User`** is the `ClaimsPrincipal` you returned. Without a token it is the HTTP request's own login, if there is one,
+  and otherwise `null`. `hub.RequireUser()` refuses clients without a user.
+- **`Context.UserId`**, which `Clients.User(id)` addresses, is the user's name identifier or `sub` claim, else the name, unless
+  you set `GetUserId`.
+- **The order** is `Accept`, then `Authenticate`, then `ValidateClient`, which sees the user in `info.User`.
+- **The library doesn't issue or check tokens.** Your `Authenticate` does, with whatever library your app uses. In an app
+  published with Native AOT, pick one that supports it. Give the `ClaimsIdentity` an authentication type
+  (`new ClaimsIdentity(claims, "MyApp")`), or .NET counts it as nobody.
+
+### Only Over Encrypted Links
+
+Anyone who reads a token can use it, so the client refuses to connect over a link others can read, and tries its next
+transport. These count as encrypted: `https`, Multipeer, Nearby, a [secure Bluetooth link](/universalhubs/bluetoothle/), and a
+host on the same device. `o.AllowUnencryptedToken()` sends it anyway, for development.
+
+Encrypted isn't the same as knowing who is at the other end. Over Multipeer, Nearby and Bluetooth, anyone can advertise a host
+with your hub's name. Only `https` with a real certificate rules that out by itself.
+
+### When a Token Expires
+
+The host reads the expiry from the token's `exp` claim, or from the `HubSignIn` you return:
+
+```csharp
+.Authenticate(async (token, ct) => await sessions.Find(token, ct) is { } session
+    ? new HubSignIn(session.User, session.Expires)
+    : null)
+```
+
+Shortly before then it asks the client, which calls your `AccessToken` again. The connection carries on when the new token is
+good and for the same user. Otherwise it ends with `HubDisconnectReason.SignInExpired`. A client that comes back after a dropped
+link has to show a good token too.
 
 ## Coming Back After a Dropped Link
 
