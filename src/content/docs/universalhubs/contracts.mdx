@@ -110,26 +110,69 @@ public partial class GameJsonContext : JsonSerializerContext;
 Shiny.Json.AddContext(GameJsonContext.Default);
 ```
 
-To use something else (MessagePack, protobuf…), implement `IHubSerializer` and either register it for the whole app
-(`services.AddSingleton<IHubSerializer, MySerializer>()` before `AddUniversalServer` / `AddUniversalHubClient`) or give
-it to one hub:
+### Another Format
+
+A hub can use another format everywhere, or over one transport only: a compact one over Bluetooth, say, and JSON elsewhere.
+
+```csharp
+// host
+server.AddHub<GameHub>("game", hub => hub
+    .UseHttp()
+    .UseBluetoothLE(ServiceUuid, CharacteristicUuid)
+    .Serializer<BleHostTransport>(new MessagePackHubSerializer()));
+
+// client
+services.AddUniversalHubClient<IGameHub>("game", o => o
+    .UseHttp()
+    .UseBluetoothLE(ServiceUuid, CharacteristicUuid)
+    .Serializer<BleClientTransport>(new MessagePackHubSerializer()));
+```
+
+| | Applies to |
+|---|---|
+| `Serializer<TTransport>(serializer)` | One transport of this hub or client. WebSockets and Server-Sent Events are two transports |
+| `Serializer(serializer)` | Every transport of this hub or client |
+| `services.AddSingleton<IHubSerializer>(serializer)` | The whole app. Register it before `AddUniversalServer` / `AddUniversalHubClient` |
+
+**The two sides agree when they connect.** The client offers everything it has in the order above, then JSON, and the host
+picks the first it has too. So an app that hasn't got the new format yet still connects, in JSON. Keep your types in a
+`JsonSerializerContext` for that. A push to several clients is encoded once for each format they use.
+
+:::note
+A client that offered more than one format learns which one it got after `OnConnectedAsync`. Pushes made there wait for it,
+but a [client call](#client-calls-host--client-with-an-answer) would never be answered, so it throws.
+:::
+
+### MessagePack
+
+`Shiny.UniversalHubs.MessagePack` has `MessagePackHubSerializer`. It uses MessagePack's source-generated formatters only, so
+it works with Native AOT:
+
+```csharp
+[MessagePackObject]
+public record Player([property: Key(0)] string Name, [property: Key(1)] int Score);
+
+// a type that is only ever a whole argument or result has to be declared
+[MessagePackSerializable<List<Player>>]
+partial class MessagePackRoots;
+```
+
+### Your Own
+
+Implement `IHubSerializer`. Two serializers with the same `Name` must read each other.
 
 ```csharp
 public interface IHubSerializer
 {
-    string Name { get; }                          // "json", "msgpack" - travels in the handshake
+    string Name { get; }                          // "json", "msgpack" - what the two sides agree on
     byte[] Serialize<T>(T value);
     T Deserialize<T>(ReadOnlySpan<byte> data);
+    void Serialize<T>(T value, IBufferWriter<byte> output);   // optional: writes without an array in between
 }
-
-server.AddHub<GameHub>("game", hub => hub.Serializer(new MessagePackHubSerializer()).UseHttp());   // host
-services.AddUniversalHubClient<IGameHub>("game", o => o.Serializer(new MessagePackHubSerializer()).UseHttp());   // client
 ```
 
-- **The serializer's `Name` travels in the handshake.** A hub refuses a client whose serializer has another name, so a
-  mismatch fails at connect rather than on the first call. Two serializers with the same name must read each other.
-- **Values travel exactly as the serializer wrote them**, on every transport.
-- **[Dynamic hubs](/universalhubs/dynamic-hubs/) are JSON.**
+Values travel exactly as the serializer wrote them, on every transport. [Dynamic hubs](/universalhubs/dynamic-hubs/) are
+always JSON.
 
 ## What Gets Generated
 
