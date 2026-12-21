@@ -1,0 +1,252 @@
+---
+title: Games
+description: Real-time multiplayer over hubs - one object per match with ticks and no locks, players who keep their place when a link drops, join codes, the host's clock on every client, and smooth drawing between states.
+---
+import NugetDownloads from '/src/components/NugetDownloads.astro';
+
+| | |
+|---------|---------|
+| Games | <NugetDownloads name="Shiny.UniversalHubs.Games" /> |
+
+A hub class is made for each call and forgotten after it. A real-time game is the opposite: it lives for minutes, moves on
+by itself many times a second, and must never have two things changing it at once. `Shiny.UniversalHubs.Games` adds a hub
+that works that way.
+
+- **One object per match.** The game's state is in ordinary fields.
+- **No locks.** Ticks, calls and events run one at a time.
+- **Players keep their place** when their link drops for a moment.
+- **Matches with join codes**, if one device hosts several.
+- **The client knows the host's clock**, and draws smoothly between the states it gets.
+
+One device hosts, and decides everything: clients send input, the host sends back the world.
+
+## The Contract
+
+It is an ordinary [contract](/universalhubs/contracts/). Two things make it fit for a game: input is sent with
+[one-way calls](/universalhubs/contracts/#one-way-calls), and whatever is only worth something while it is new is marked
+[`Latest`](/universalhubs/contracts/#delivery-when-a-link-cant-keep-up).
+
+```csharp
+[UniversalHubContract]
+public interface IArena
+{
+    Task<Welcome> Join(string name);
+
+    [HubDelivery(HubDelivery.Latest)]
+    void Steer(Steering input);              // sent at every frame, and only the newest matters
+
+    void Fire(int tick);                     // nobody waits for it either, but it always arrives
+
+    event Action<int, string> PlayerJoined;
+
+    [HubDelivery(HubDelivery.Latest)]
+    event Action<Snapshot> World;            // the newest state, never a backlog of old ones
+}
+
+public record Welcome(int PlayerId, int TickRate);
+public record struct Steering(float X, float Y);
+public record Snapshot(TimeSpan Time, PlayerState[] Players);
+```
+
+Use [MessagePack](/universalhubs/contracts/#messagepack) for smaller messages: a state with eight players takes 166 bytes
+in the library's benchmark.
+
+## The Game
+
+```csharp
+public class ArenaGame(ILogger<ArenaGame> logger) : HubGame<IArena, Player>
+{
+    readonly World world = new();
+
+    public Task<Welcome> Join(string name)
+    {
+        this.Player = this.world.Spawn(name);                  // connecting makes nobody a player, this does
+        this.Clients.Others.PlayerJoined(this.Player.Id, name);
+        return Task.FromResult(new Welcome(this.Player.Id, this.TickRate));
+    }
+
+    public void Steer(Steering input) => this.Player.Input = input;
+    public void Fire(int tick) => this.world.Fire(this.Player, tick);
+
+    protected override void OnTick(GameTick tick)
+    {
+        this.world.Step(tick.Delta);
+        this.Clients.All.World(this.world.Snapshot(tick.Time));
+    }
+
+    protected override void OnPlayerDropped(Player player) => player.Input = default;     // may be back
+    protected override void OnPlayerLeft(Player player) => this.world.Remove(player);     // isn't coming back
+}
+```
+
+`Player` is a class of your own. It holds what the host knows about a player and never leaves the host: what others may see
+goes into the snapshot. Everything a hub has (`Context`, `Clients`, `Groups`, client calls, files, streams) works here too.
+
+| Member | |
+|---|---|
+| `Player` | The player who is calling. Set it to let somebody in, or to null for somebody who goes on watching |
+| `IsPlayer` | Whether the caller is one |
+| `Players` | Everyone in the match |
+| `To(player)` | Sends to one player: `this.To(player).Hit(5)` |
+| `Kick(player, reason)` | Ends their connection. Like `EndMatch`, it answers the caller first |
+| `IsDropped(player)` | Their link dropped, and they may be back |
+| `OnTick(tick)` | Moves the game on |
+| `OnStarted()`, `OnEnded()` | The first client is connecting, and the last one has left. A disposable game is disposed next |
+| `OnPlayerDropped`, `OnPlayerReturned`, `OnPlayerLeft` | See [Dropped Links](#dropped-links) |
+| `Match`, `EndMatch(reason)` | The match's code, start and number of clients, and ending it for everyone |
+
+`HubGame<TContract>` is the same without players, for a shared board or a quiz where clients are all alike.
+
+### Before They Are In
+
+A client can call `Steer` before `Join` is done. Then there is no `Player`, and using it stops the call: a one-way call is
+ignored, and one that waits for an answer fails with "You aren't in the game yet". There is nothing to check for in your
+methods.
+
+### Ticks
+
+`GameTick` has a `Number`, the `Delta` since the last one, and the `Time` on the clock clients see. A tick that is late isn't
+made up for with extra ones, so move the game by `Delta`. After the app was suspended `Delta` is long: cap it if a big step
+would send players through walls.
+
+What a tick sends goes out together when it returns, in as few network packets as it takes.
+
+A tick that throws is logged (at most every 10 seconds) and the game goes on. So is one that takes longer than its share of
+time, and the `shiny.hubs.game.tick.duration` [metric](/universalhubs/hosting/#metrics-and-traces) says how long they take.
+
+### No Locks, but Don't Block
+
+Everything about one match runs on its loop, one thing at a time, and code after an `await` comes back to it. That leaves
+three rules:
+
+- **Things change while you await.** Other calls and ticks run meanwhile, so look again afterwards.
+- **Never block** with `.Result`, `.Wait()` or `Thread.Sleep`: the whole match stands still, or stops for good.
+- **No `ConfigureAwait(false)` in a game.** The code after it leaves the loop.
+
+## Registration
+
+```csharp
+builder.Services.AddUniversalServer(server => server
+    .AddGame<ArenaGame>("arena", game => game
+        .TickRate(30)
+        .MaxClients(8)
+        .HoldDroppedPlayers(TimeSpan.FromSeconds(15))
+        .Serializer(new MessagePackHubSerializer())
+        .UseHttp("_arena._tcp")));
+
+builder.Services.AddUniversalHubClient<IArena>("arena", o => o
+    .Serializer(new MessagePackHubSerializer())
+    .UseHttp("_arena._tcp"));
+```
+
+`AddGame` takes everything `AddHub` does ([who gets in](/universalhubs/security/), filters, limits), and:
+
+| Setting | Default | |
+|---|---|---|
+| `TickRate(n)` | 30 | Ticks a second, 1 to 120 |
+| `HoldDroppedPlayers(time)` | The server's `ResumeWindow` | How long a dropped player keeps their place |
+| `Matches(max, codeLength)` | One match | See [Matches](#matches) |
+
+A client's calls run in the order it made them. The game starts with its first client and ends with its last, and the next
+client starts a new one.
+
+The device that hosts usually plays too. It connects to its own hub like everybody else:
+
+```csharp
+await host.Start();
+var port = new Uri(host.ListenUrls[0]).Port;
+await client.Connect(HttpHubHost.FromUrl(new Uri($"http://127.0.0.1:{port}")));
+```
+
+## Dropped Links
+
+Phones lose their link all the time. When that happens the player stays in `Players`, `OnPlayerDropped` runs, and the client
+tries to get back by itself. Then one of two things follows:
+
+- **`OnPlayerReturned`**: they are back, as the same `Player` object. What was sent to them meanwhile arrives now, except
+  `Latest` state, which would be old.
+- **`OnPlayerLeft`**: the time in `HoldDroppedPlayers` is over, or they left on purpose. They are already out of `Players`.
+
+## Matches
+
+By default a host plays one match. `Matches` lets it run several, each with its own game object, players and groups:
+
+```csharp
+.AddGame<ArenaGame>("arena", game => game
+    .MaxClients(8)               // now for each match
+    .Matches(50)
+    .UseHttp())
+```
+
+```csharp
+var code = await client.CreateMatch(host);      // "KXPT"
+await friend.JoinMatch(host, "kxpt");           // in whatever case
+```
+
+`JoinMatch` throws a `HubException` that says why when there is no such match or it is full. `Clients.All` and groups only
+reach the match they are used in. A code has no vowels or digits, so it is easy to say and spells no words. It can be guessed,
+so check who [gets in](/universalhubs/security/) if that matters, or use longer codes.
+
+The rest of the app reaches matches through `IGameMatches<ArenaGame>`:
+
+```csharp
+foreach (var match in matches.All)
+    Console.WriteLine($"{match.Code}: {match.Clients} players since {match.StartedAt:t}");
+
+var score = await matches.Run("KXPT", game => game.Score);     // runs on the match's loop
+await matches.End("KXPT", "The server is going down");
+```
+
+## On the Client
+
+### The Host's Clock
+
+`client.Clock` is the host's clock as this client sees it. It is measured with pings while the client is connected, from the
+first time you use it, and works with any hub.
+
+| Member | |
+|---|---|
+| `Now` | The host's time now, comparable with `GameTick.Time`. Not the time of day |
+| `RoundTrip`, `Jitter` | How long the way to the host and back takes, and how much that varies |
+| `IsSynced` | Whether it was measured on this connection |
+
+### Smooth Drawing
+
+States come 30 times a second at best, unevenly, and a screen draws 60 or 120 frames. An `Interpolator` fills the gaps. It
+shows the game a moment late, so there is nearly always a newer state to move towards:
+
+```csharp
+var view = new Interpolator<Snapshot>(client.Clock, Snapshot.Lerp, x => x.Time);
+client.Hub.World += view.Add;
+
+// at every display frame
+renderer.Draw(view.Now);
+```
+
+`Lerp(from, to, amount)` is yours: move what moves, and take the rest from `to`. `view.Delay` says how late it is. It follows
+the network by itself, or can be set. Call `view.Clear()` when joining another match.
+
+## Which Transport
+
+Use **HTTP** for anything real-time. The [benchmark](https://github.com/shinyorg/hubs/tree/main/tests/Shiny.UniversalHubs.Benchmarks)
+plays 8 players at 60 inputs and 30 states a second over WebSockets. These are ages of the state when it arrives, with host
+and clients on one Mac and the network simulated:
+
+| Network | Half are newer than | 99% are newer than |
+|---|---|---|
+| Good | 0.3 ms | 0.6 ms |
+| 20 ms delay and 15 ms jitter | 28 ms | 35 ms |
+| 6 KB/s for each player | 27 ms | 30 ms |
+
+After a link stood still for 2 seconds, a player gets 2 old states, then current ones.
+
+- **WebSockets run over TCP.** One lost packet holds up everything behind it. Good Wi-Fi is fine for co-op, party and most
+  action games. Fast shooters and racers on poor networks need UDP, which isn't supported.
+- **Server-Sent Events** send every input as a POST: fine for turns, not for 60 inputs a second.
+- **Multipeer, Nearby and Bluetooth** work with the same game, but `Latest` helps less there, because the platform queues
+  messages on its own. Send less often. Bluetooth suits turn-based games.
+
+## Sample
+
+[`samples/Sample.Game`](https://github.com/shinyorg/hubs/tree/main/samples/Sample.Game) is a small arena for iOS and Android:
+one phone hosts, the others find it on the Wi-Fi, and the screen shows the round trip and how old the state is.

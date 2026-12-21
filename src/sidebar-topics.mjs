@@ -299,6 +299,7 @@ export const sidebarTopics = [
             ]
           },
           { label: 'Dynamic Hubs', showNew: false, link: 'universalhubs/dynamic-hubs', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
+          { label: 'Games', showNew: true, link: 'universalhubs/games', dateCreated: '2026-12-21', dateUpdated: '2026-12-21' },
           { label: 'Mesh', showNew: true, link: 'universalhubs/mesh', dateCreated: '2026-12-18', dateUpdated: '2026-12-18' },
           { label: 'Security', showNew: true, link: 'universalhubs/security', dateCreated: '2026-12-21', dateUpdated: '2026-12-21' },
           { label: 'How It Works', showNew: false, link: 'universalhubs/how-it-works', dateCreated: '2026-10-12', dateUpdated: '2026-11-26' },
