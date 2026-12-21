@@ -97,7 +97,7 @@ one L2CAP channel per device:
 
 - **Each channel** is one hub connection's session: the handshake by hub name, calls, pushes, files (chunked in-band)
   and media (`MediaOpen`, `MediaPacket`).
-- **Versioning.** The link's framing has its own version (currently **1**), in the record and every `Open`. Kinds never
+- **Versioning.** The link's framing has its own version (currently **2**), in the record and every `Open`. Kinds never
   change. The messages inside are the peer-link session's, under `PeerProtocol.Version`.
 
 ## The Peer-Link Session
@@ -105,29 +105,39 @@ one L2CAP channel per device:
 HTTP, Multipeer and Nearby carry the same reliable, ordered messages:
 
 ```
-[0] version  [1] kind  [2..5] message id  [6] name length  [7..] name  [...] payload
+[0] version  [1] kind  [message id: varint]  [name: varint, then UTF-8]  [...] payload
 ```
+
+The name's varint is 0 for none, twice the length when the name follows, or an odd number standing for a name: the handshake
+reply lists the hub's methods and events, and after it both sides send a number instead.
 
 | Kind | Direction | Carries |
 |---|---|---|
 | `Handshake` / `HandshakeReply` | client → host → client | the hub's name; the reply has the host's name and id, whether files and media channels are available, and a resume token |
 | `Invoke`, `Stream`, `Cancel` | client → host | the method and its arguments |
+| `Send` | client → host | a [one-way call](/universalhubs/contracts/#one-way-calls): no id, no answer |
 | `Completion`, `StreamItem`, `StreamEnd`, `Error` | host → client | results, items, and errors with their type and message |
 | `Push` | host → client | the event and its arguments |
 | `Rename`, `HostRenamed` | both | a new name |
 | `Resume` | client → host | a dropped client back on a new session, with its token; answered with a `HandshakeReply` |
-| `Ping`, `Pong` | client → host → client | a latency probe, empty. Only sent to a host whose `HandshakeReply` says `Ping` (3.1+) |
+| `Ping`, `Pong` | client → host → client | a latency probe. The answer carries the host's clock |
 | `ClientCall`, `ClientCallCancel` | host → client | a [client call](/universalhubs/contracts/#client-calls-host--client-with-an-answer) and its arguments, and the host giving up on one. Only sent to a client whose `Handshake` says `ClientCalls` |
 | `ClientCallResult`, `ClientCallError` | client → host | the answer, or the handler's error, under the call's id |
 | `Disconnect` | both | why the hub ended the session, or that the client is leaving |
 | `FileRequest`, `FileReply`, `FileDone` | both | file transfers. Replies use HTTP's status codes: 200, 400 bad name, 403 refused, 404 missing or no files, 409 exists, 413 too big |
 | `MediaOpen`, `MediaOpened`, `MediaPacket`, `MediaClose` | both | the media channel |
 
+- **What goes first.** Over a WebSocket, Server-Sent Events and the L2CAP link, each connection has one sender. Pings and
+  handshake replies go first; then state, reliable messages and files take turns. Small messages waiting together share a
+  frame, and large ones are cut into parts so nothing waits long behind them.
+- **How much is let out.** An operating system or a proxy will happily buffer seconds of old messages. Some frames ask the
+  other side to say when it has read them, and the sender keeps only about as much on the way as the link can carry, so
+  newer state can still replace older.
 - **Control records** (handshakes, errors, file requests) are JSON. Hub values are the serializer's bytes.
 - **Resume.** The reply carries a secret `ResumeToken` and `ResumeWindowSeconds`. After a dropped session the client
   opens a new one and sends `Resume` with the token. The host moves the held connection onto it - the new session takes
   the connection's `ws:` / `sse:` / `mc:` / `nb:` id - answers with a handshake reply, then replays the pushes it kept.
-- **Versioning.** `PeerProtocol.Version` (currently **2**) covers the message layout, the `PeerMessageKind` values
+- **Versioning.** `PeerProtocol.Version` (currently **3**) covers the message layout, the `PeerMessageKind` values
   (never renumbered), the control records, file names, Multipeer's advertisement keys and Nearby's endpoint info and
   frames. The handshake refuses a mismatch. Additive kinds and fields (`Ping`, client calls) don't change it: each side
   only sends what the other announced.

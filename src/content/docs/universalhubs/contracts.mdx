@@ -34,6 +34,7 @@ public interface IGameHub
 | `Task` | Completes once the hub method has run on the host |
 | `Task<T>` | Returns the hub method's result |
 | `IAsyncEnumerable<T>` | Streams items as the hub yields them. Breaking out of the loop cancels the hub method |
+| `void` | [One-way](#one-way-calls): the client doesn't wait, and nothing comes back |
 
 - **`CancellationToken`**: a trailing `CancellationToken` parameter is never sent over the wire. Cancelling it on the
   client cancels the hub method on the host.
@@ -53,6 +54,46 @@ event Action<string, string> Emote;
 
 On the client they are ordinary .NET events on the generated proxy. On the host the generator turns each one into a
 method you call on a push target: `Clients.All.StateChanged(state)`.
+
+## One-Way Calls
+
+A method that returns `void` is sent and forgotten. The client doesn't wait, and the host sends no reply:
+
+```csharp
+void Fire(int tick);
+```
+
+The hub implements it as `void`, or as a `Task` when it awaits something. A failure is logged on the host and never reaches
+the client. One-way calls arrive in order. Calling one with no connection throws `HubDisconnectedException`.
+
+## Delivery: when a link can't keep up
+
+A position sent 30 times a second is worthless once a newer one exists. By default every message still arrives, so on a slow
+link the client works through a backlog of old positions. `[HubDelivery]` on a one-way call or an event says only the newest
+matters:
+
+```csharp
+[HubDelivery(HubDelivery.Latest)]
+void Steer(float x, float y);
+
+[HubDelivery(HubDelivery.Latest, Key = 0)]
+event Action<int, Position> Moved;      // the newest for each player: argument 0
+```
+
+| Mode | |
+|---|---|
+| `Reliable` | The default. Arrives, in order |
+| `Latest` | A message still waiting to be sent is replaced by a newer one with the same name and `Key` |
+| `Unreliable` | The same as `Latest` today. A transport with a lossy path may use it |
+
+- **`Key`** is the index of the argument that says what the message is about. It must be a number, string, enum or `Guid`.
+- **State goes ahead of a backlog.** Reliable messages, state and files take turns, so a large message or a file doesn't hold
+  up a position.
+- **Dropped links.** State isn't kept for a client that is away, and a `Latest` call made without a link is dropped.
+- **Transports.** HTTP, with or without WebSockets, and the Bluetooth L2CAP link replace waiting state. Multipeer and Nearby
+  queue messages in the platform, and Bluetooth GATT sends them all in turn, so there more of it arrives.
+- **Too far behind.** A client with more than `UniversalServerOptions.MaxQueuedBytes` (8 MB) of reliable messages waiting is
+  disconnected with `HubDisconnectReason.TooSlow`.
 
 ## Client Calls: host → client, with an answer
 
@@ -234,3 +275,4 @@ public interface IGameHub { ... }
 | `SUH009` | A member named like one of the generated proxy's (`Hub`, `OnPush`, `RegisterHubProxy`, the proxy's class name, ...), or a method and an event with the same name |
 | `SUH010` | A client call that isn't a get/set delegate property returning `Task` or `Task<T>` (no setter, `init`, another return type, a `CancellationToken` that isn't last, `ref` parameters), or one declared twice |
 | `SUH011` | A warning: a type left out of an [exported contract](#exporting-a-contract) |
+| `SUH012` | A [`[HubDelivery]`](#delivery-when-a-link-cant-keep-up) that makes no sense: on a method that returns something, a `Key` with `Reliable`, or a `Key` that isn't the index of a number, string, enum or `Guid` argument |
