@@ -9,27 +9,27 @@ export const VERSIONS = {
     // Shiny — family-versioned (all *.Maui / *.Blazor / *.AspNet ship together)
     shinyMediator: '7.0.0',
     shinyShell: '8.0.1',
-    shinyControls: '3.1.5',
+    shinyControls: '3.1.11',
     // Shiny — client packages that share the core release train (the default Shiny version).
     // The client Microsoft.Extensions.AI tool packages (Contacts / Locations / Notification reminders)
     // ship on this same train, so they track this key too.
-    shinyClient: '7.3.0',
-    shinyConfiguration: '7.3.0',
+    shinyClient: '7.3.2',
+    shinyConfiguration: '7.3.2',
     shinyLocalization: '2.1.2',
     shinyStores: '6.0.3',
     shinyReflector: '6.0.3',
     shinyDI: '6.0.3',
     shinySerialization: '6.0.3',
-    shinyContactStore: '7.3.0',
-    shinyCalendar: '7.3.0',
-    shinySpeech: '4.1.0-beta.2',
-    shinyAiConversation: '4.1.0-beta.2',
+    shinyContactStore: '7.3.2',
+    shinyCalendar: '7.3.2',
+    shinySpeech: '4.1.0',
+    shinyAiConversation: '4.1.0',
     shinyMusic: '4.1.0',
-    shinyHealth: '2.1.0',
-    shinyDocumentDb: '15.1.0',
+    shinyHealth: '3.0.0',
+    shinyDocumentDb: '15.2.0',
     shinyHttpServer: '3.3.0',
-    shinyDataSync: '7.3.0',
-    shinyJobs: '7.3.0',
+    shinyDataSync: '7.3.2',
+    shinyJobs: '7.3.2',
     shinyObd: '2.0.0',
     /** Recognition IQ (Face / Voice / Document Intelligence) ships as one train — no stable release yet. */
     shinyRecognition: '1.0.0-beta-0024',
@@ -40,16 +40,16 @@ export const VERSIONS = {
     /** Shiny.Push.FirebaseMessaging is off the core train */
     shinyPushFirebase: '7.0.0',
     /** shinyorg/hubs - the core and every transport package share one version */
-    shinyUniversalHubs: '3.2.0',
+    shinyUniversalHubs: '4.0.0',
     shinyAppDeviceBridge: '4.2.0',
     shinyPermissions: '1.0.0-beta-0009',
     /** shinyorg/actors - Shiny.Actors and its add-ons ship together */
-    shinyActors: '1.0.0',
+    shinyActors: '1.0.1',
     /** shinyorg/efcore - Shiny.EntityFrameworkCore.* ship together */
     shinyEfCore: '1.0.0-beta.3',
 
     // MAUI tooling
-    devflow: '0.1.0-preview.16.26607.2',
+    devflow: '0.1.0-preview.18.26618.3',
 
     // Microsoft + third-party
     /** The MicrosoftVersion MSBuild property - Microsoft.Extensions.* / ASP.NET Core, kept on the TFM's major */
@@ -68,9 +68,9 @@ export const VERSIONS = {
     humanizer: '3.0.10',
     unitsNet: '5.75.1',
     sysLinqAsync: '7.0.1',
-    refit: '18.1.0',
+    refit: '18.2.1',
     orleans: '10.4.2',
-    scalar: '3.5.0',
+    scalar: '3.6.0',
 } as const;
 
 export type ParamType = 'bool' | 'choice' | 'string';

@@ -1,0 +1,138 @@
+---
+title: Audio Filters
+description: Equalizer, high/low-pass, compressor, noise gate, presets and custom IAudioFilter processing on what a MediaElement plays and on a CameraView's microphone and recordings
+---
+import NugetDownloads from '/src/components/NugetDownloads.astro';
+
+- <NugetDownloads name="Shiny.Controls.Analysis.Shared" />
+
+`AudioFilter` changes audio on its way through a control:
+
+| | What it filters |
+| --- | --- |
+| `MediaElement.AudioFilter` | what plays, before volume, mute and speed are applied |
+| `CameraView.AudioFilter` | the microphone: what the `AudioAnalyzer` hears **and** the sound track of a recording |
+
+Assign one filter, or several in an `AudioFilterChain`. Change a setting while audio is flowing and it is heard on the next buffer. Audio analyzers on the same control hear the filtered audio, so a noise gate in front of a caption analyzer helps it too.
+
+The filters live in `Shiny.Controls.Analysis` (`Shiny.Controls.Analysis.Shared`), which both control packages already reference. In XAML they're in the `media` and `camera` namespaces.
+
+## The filters
+
+| Filter | Settings | Use it for |
+| --- | --- | --- |
+| `EqualizerFilter` | `Bands` of `EqualizerBand` (`Kind`, `Frequency`, `GainDb`, `Q`) | tone controls, a graphic EQ |
+| `BiquadFilter` | `Kind`, `Frequency`, `Q`, `GainDb` | any single low-pass, high-pass, band-pass, shelf, peaking, notch or all-pass filter |
+| `HighPassFilter` | `Frequency` (100 Hz) | rumble, wind and handling noise |
+| `LowPassFilter` | `Frequency` (8 kHz) | hiss and harshness |
+| `GainFilter` | `GainDb` | louder or quieter; changes are ramped so they don't click |
+| `CompressorFilter` | `ThresholdDb` (−24), `Ratio` (4), `KneeDb` (6), `AttackMs` (5), `ReleaseMs` (200), `MakeupGainDb` (0) | evening out quiet and loud passages |
+| `NoiseGateFilter` | `ThresholdDb` (−50), `AttackMs` (2), `HoldMs` (100), `ReleaseMs` (150), `RangeDb` (−60) | silencing the room between phrases |
+| `AudioFilterChain` | its filters, in order | combining filters; a chain is itself a filter, so chains nest |
+
+`EqualizerFilter.ThreeBand(bassDb, midDb, trebleDb)` gives a low shelf at 250 Hz, a peaking band at 1 kHz and a high shelf at 4 kHz; `EqualizerFilter.Graphic(...)` gives ten one-octave bands from 31 Hz to 16 kHz.
+
+### Presets
+
+`AudioFilters` builds a ready-made `AudioFilterChain` you can still adjust:
+
+| Preset | What's in it |
+| --- | --- |
+| `VoiceClarity()` | 90 Hz high-pass, +3 dB at 3 kHz, gentle compression |
+| `SpeechCleanup(gateThresholdDb)` | 100 Hz high-pass and a noise gate (the usual one for a microphone) |
+| `NightMode()` | heavy compression with makeup gain: dialogue audible, explosions tamed |
+| `BassBoost(gainDb)` | a low shelf below 120 Hz |
+| `HumRemoval(mainsHz)` | notches at 50 or 60 Hz and the next two harmonics |
+
+## MediaElement
+
+```xml
+<media:MediaElement Source="podcast.mp3">
+    <media:MediaElement.AudioFilter>
+        <media:AudioFilterChain>
+            <media:HighPassFilter Frequency="90" />
+            <media:CompressorFilter ThresholdDb="-20" Ratio="3" MakeupGainDb="4" />
+        </media:AudioFilterChain>
+    </media:MediaElement.AudioFilter>
+</media:MediaElement>
+```
+
+A live equalizer: keep **one** filter and change its bands, rather than building a new filter on every slider move.
+
+```csharp
+public partial class PlayerViewModel : ObservableObject
+{
+    public EqualizerFilter Equalizer { get; } = EqualizerFilter.ThreeBand();
+
+    [ObservableProperty] double bass;
+    partial void OnBassChanged(double value) => this.Equalizer.Bands[0].GainDb = value;
+}
+```
+
+```xml
+<media:MediaElement Source="{Binding Url}" AudioFilter="{Binding Equalizer}" />
+<Slider Minimum="-12" Maximum="12" Value="{Binding Bass}" />
+```
+
+The filters' own properties are plain CLR properties: XAML can set them but not bind them, which is why the slider binds to the view model and the view model sets the band.
+
+On Blazor:
+
+```razor
+<MediaElement Source="media/talk.mp4" AudioFilter="@filter" />
+
+@code {
+    IAudioFilter? filter = AudioFilters.VoiceClarity();
+}
+```
+
+## CameraView
+
+```csharp
+camera.AudioFilter = AudioFilters.SpeechCleanup();
+await camera.StartVideoRecordingAsync();   // recorded through the filter
+```
+
+A filter assigned **before** a recording starts is part of it, and changing its settings during the take is heard in the file. On MAUI, `camera.SupportsAudioFilters` says whether this platform applies it.
+
+## Platforms
+
+| | MediaElement | CameraView |
+| --- | --- | --- |
+| iOS, Mac Catalyst, macOS | In the player item's `MTAudioProcessingTap`. Not for HLS streams, which expose no audio track to tap | Each microphone buffer is filtered in place. A recording with audio and a filter goes through the AVAssetWriter path (the one effects and overlays use) |
+| Android | An `AudioProcessor` in ExoPlayer's audio sink, ahead of the speed stage | CameraX captures its own audio with no way in, so a filtered recording records the picture silently while Shiny records, filters and AAC-encodes the microphone, and joins the two when the recording stops. `StopVideoRecordingAsync` takes a moment longer for it |
+| Blazor | Web Audio nodes (`BiquadFilterNode`, `DynamicsCompressorNode`, a noise gate worklet). Cross-origin media needs CORS headers and `CrossOrigin="anonymous"`, or Web Audio gets silence | The microphone goes through the same nodes before `MediaRecorder` and the analyzer |
+| Windows, Linux | Not yet: audio plays unfiltered | Not yet (Windows) |
+
+Check `Capabilities.HasFlag(MediaPlaybackCapabilities.AudioFilters)` on a MAUI `MediaElement` (Blazor: `Capabilities.AudioFilters`) before offering filter UI.
+
+The browser builds the built-in filters from its own nodes, so they sound alike but not sample-identical: the biquads use the same formulas on both, while the browser's compressor reacts a little differently from Shiny's.
+
+## Writing your own
+
+Implement `IAudioFilter`:
+
+```csharp
+public sealed class Bitcrusher : IAudioFilter
+{
+    public int Bits { get; set; } = 6;
+
+    public void Process(Span<float> interleaved, int sampleRate, int channels)
+    {
+        var steps = 1 << this.Bits;
+        for (var i = 0; i < interleaved.Length; i++)
+            interleaved[i] = MathF.Round(interleaved[i] * steps) / steps;
+    }
+
+    public void Reset() { }
+}
+```
+
+- `Process` runs on the platform's real-time audio thread: don't allocate, lock, log or wait. A slow filter is heard as dropouts.
+- Samples are interleaved floats from −1 to 1. The rate and channel count can change between calls (a new source), so a filter with state resets when they do. `Reset()` is called after a seek, a new source or a new recording.
+- An exception doesn't crash the app: the filter is logged once and bypassed from then on.
+- One filter instance belongs to one control at a time, because a filter keeps state between buffers.
+- Deriving from `AudioFilter` instead gives you `IsEnabled`, `PropertyChanged`/`Changed`, and format tracking (`OnFormatChanged`, `OnSettingsChanged`, `OnReset`, `OnProcess`).
+- Custom filters run on MAUI only. The browser processes audio on a thread .NET can't reach, so the Blazor controls report a custom filter through `OnAnalysisError` / `OnError` and play unfiltered.
+
+A custom `IMediaPlayerBackend` opts in through `SetAudioFilter`; `AudioFilterProcessor` does the swapping, resetting and fault containment for it.

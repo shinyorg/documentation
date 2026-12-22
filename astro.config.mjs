@@ -49,6 +49,13 @@ const announcementConfig = {
   rotateMs: 6000,
   items: [
     {
+      id: 'hubs-40',
+      title: 'Universal Hubs 4',
+      description: 'A [mesh](/universalhubs/mesh/) that hops device to device, [multiplayer games](/universalhubs/games/), [pairing and sign-in](/universalhubs/security/), [files and live media as hub arguments](/universalhubs/files/), MessagePack and latest-only delivery - over Bluetooth, Wi-Fi, Multipeer and Nearby',
+      href: '/universalhubs/release-notes/',
+      cta: 'Release notes',
+    },
+    {
       id: 'maui-web',
       title: '.NET MAUI on the Web',
       description: 'Run your MAUI app in the browser on WebAssembly - real DOM elements, no Blazor. Try [the web sample](https://shinyorg.github.io/mauiplatforms/) and the [.NET MAUI Gallery](https://gallery.dotnetmaui.com/)',
@@ -97,13 +104,6 @@ const announcementConfig = {
       href: '/documentdb/release-notes/',
       cta: 'Release notes'
     },
-    {
-      id: 'hubs-30',
-      title: 'Universal Hubs ',
-      description: 'Hubs - The SignalR but with transports for Bluetooth, HTTP/Network, & Peer Nearby Connectivity - ULTRA Comms for your apps',
-      href: '/universalhubs/',
-      cta: 'Let\'s Communicate',
-    },    
     {
       id: 'controls-30',
       title: 'Controls 3.0',

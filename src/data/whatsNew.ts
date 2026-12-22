@@ -12,6 +12,13 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2026-12-22",
+    title: "Universal Hubs 4",
+    href: "/universalhubs/release-notes/",
+    icon: "signal",
+    description: "<code>Shiny.UniversalHubs.Mesh</code> makes every device a node that hosts and joins at once, with signed messages hopping between neighbours and calls encrypted end to end. <code>Shiny.UniversalHubs.Games</code> runs ticked multiplayer matches with the host's clock and smooth interpolation on the client. Pairing, access-token sign-in and <code>[HubRequires]</code> permissions on every transport; <code>HubFile</code>, <code>HubMedia</code> and client streams as hub arguments; one-way calls, latest-only delivery for slow links, MessagePack, compression, filters, call limits, metrics and traces. A new wire, so see the upgrade guide.",
+  },
+  {
     date: "2026-12-15",
     title: "Hot Reload and MAUI DevFlow on the drawn backends",
     tag: "beta",
