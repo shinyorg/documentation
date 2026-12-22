@@ -59,7 +59,7 @@ split into frames that fit:
 
 | Kind | Direction | |
 |---|---|---|
-| `Handshake` (`0x01`) / `HandshakeAck` (`0x02`) | client → host → client | the handshake; the ack has the host's name, the L2CAP file and media PSMs, a media token and a resume token |
+| `Handshake` (`0x01`) / `HandshakeAck` (`0x02`) | client → host → client | the handshake; the ack has the host's name and a resume token |
 | `Invoke` (`0x10`), `StreamInvoke` (`0x12`), `Cancel` (`0x13`) | client → host | calls by method name |
 | `Completion` (`0x21`), `StreamItem` (`0x22`), `StreamEnd` (`0x23`), `Error` (`0x24`) | host → client | results, items, and errors with their type and message |
 | `Push` (`0x30`) | host → client | an event and its arguments |
@@ -72,9 +72,7 @@ split into frames that fit:
 
 - **Matching replies**: frames are put back together by message id, and replies are matched to calls the same way.
   Many calls can be in flight at once.
-- **Media channels** open the media PSM from the ack and send the token as their first frame. The host answers `[0x01]`,
-  or closes the channel. After that, every packet is `[length:4 LE][bytes]`.
-- **Files** go over the file PSM with Shiny's L2CAP transfers.
+- **Files, media and client streams** travel in `Lane` frames, as [lanes](#the-peer-link-session) do on the peer link.
 - **Resume**: after a dropped link the client connects again, on any central, and sends `Resume` with its token instead
   of a handshake. It signs the host's `ResumeChallenge` (`0x03`) with a `ResumeProof` (`0x19`), as on the peer link below.
   The host moves the held connection onto the new central and replays the pushes it kept.
@@ -114,7 +112,7 @@ reply lists the hub's methods and events, and after it both sides send a number 
 
 | Kind | Direction | Carries |
 |---|---|---|
-| `Handshake` / `HandshakeReply` | client → host → client | the hub's name; the reply has the host's name and id, whether files and media channels are available, and a resume token |
+| `Handshake` / `HandshakeReply` | client → host → client | the hub's name; the reply has the host's name and id, and a resume token |
 | `Invoke`, `Stream`, `Cancel` | client → host | the method and its arguments |
 | `Send` | client → host | a [one-way call](/universalhubs/contracts/#one-way-calls): no id, no answer |
 | `Completion`, `StreamItem`, `StreamEnd`, `Error` | host → client | results, items, and errors with their type and message |
@@ -126,8 +124,6 @@ reply lists the hub's methods and events, and after it both sides send a number 
 | `ClientCall`, `ClientCallCancel` | host → client | a [client call](/universalhubs/contracts/#client-calls-host--client-with-an-answer) and its arguments, and the host giving up on one. Only sent to a client whose `Handshake` says `ClientCalls` |
 | `ClientCallResult`, `ClientCallError` | client → host | the answer, or the handler's error, under the call's id |
 | `Disconnect` | both | why the hub ended the session, or that the client is leaving |
-| `FileRequest`, `FileReply`, `FileDone` | both | file transfers. Replies use HTTP's status codes: 200, 400 bad name, 403 refused, 404 missing or no files, 409 exists, 413 too big |
-| `MediaOpen`, `MediaOpened`, `MediaPacket`, `MediaClose` | both | the media channel |
 | `LaneData`, `LaneCredit`, `LaneEnd`, `LaneStop`, `LaneResume`, `LaneCall`, `LaneReply` | both | files, media and streams of the contract, by lane |
 
 - **Lanes.** A `HubFile`, `HubMedia` or client stream gets a number, a lane: odd from the client, even from the host. The
@@ -168,7 +164,7 @@ Over GATT, the frames are of kind `Peer` (`0x51`), each carrying one peer-link m
 ## HTTP
 
 - **Each hub connection is a WebSocket** at `{BasePath}/{hub name}` (`/hubs/game`). One binary WebSocket message is one
-  peer-link message. Files and media channels are in-band.
+  peer-link message. Files and media are in-band.
 - **Without WebSockets** (`HttpSseHostTransport`), `GET {BasePath}/{hub name}/sse` opens a `text/event-stream`. Its
   first event (`line`) names the line: a random 128-bit id. Each event after that is one message, base64 in `data:`,
   with a comment every 15 seconds to keep proxies from closing the stream. The client sends with
@@ -198,7 +194,6 @@ Over GATT, the frames are of kind `Peer` (`0x51`), each carrying one peer-link m
 - **Discovery.** One advertisement per host under the Multipeer service type. Its `discoveryInfo` has the same keys as
   the TXT record (`proto`, `hostId`, `name`, `hubs`) and is replaced when the running hubs change. The host's peer id is
   kept across launches.
-- **Files** are Multipeer resources, named `hubfile-` + the request's message id.
 
 ### Nearby
 
@@ -208,11 +203,9 @@ Over GATT, the frames are of kind `Peer` (`0x51`), each carrying one peer-link m
 - **Discovery.** One advertisement per host. Its endpoint info (at most 131 bytes) is the protocol version, the host id,
   a 4-byte tag per running hub (the start of SHA-256 of its lower-case name) and the host's name, cut to fit. Clients
   only list hosts running their hub.
-- **Frames.** Each Nearby payload is one frame: a kind (`Message`, `Part`, `Last`, `Open`, `Close`, `FileName`), a bit
+- **Frames.** Each Nearby payload is one frame: a kind (`Message`, `Part`, `Last`, `Open`, `Close`), a bit
   for which end opened the channel, and the channel's number. A message over Nearby's 32 KB payload limit travels as
   `Part`s and a `Last`, never interleaved with another message on its channel. `NearbyFrameKind` values never change.
-- **Files** are Nearby file payloads. A `FileName` frame ties each one to its channel and name; it may arrive before or
-  after the file.
 
 ## Discovery
 
@@ -231,7 +224,7 @@ transports left has gone.
 | Clients per hub | 8 | `hub.MaxClients(...)` |
 | Resume window | 30 seconds | `UniversalServerOptions.ResumeWindow` |
 | Pushes kept for a held client | 128 | `ResumeBufferSize` |
-| Media packet | 128 KB | `EnableMediaChannels(maxPacketSize)` |
+| Media packet | 64 KB | `hub.Media(maxPacketSize)` |
 
 Throughput over GATT is a few KB/s, which is plenty for moves, commands and state. Use
 [files](/universalhubs/files/) for anything big.
