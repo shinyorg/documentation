@@ -42,6 +42,10 @@ connections on shutdown. It **composes with** `StartAsync` rather than replacing
 listen locally and answer tunnelled requests at the same time, from the same routes. Used on its own,
 no local port is bound at all — which is what an embedded server on a phone usually wants.
 
+`ServeTunnelAsync` is the same loop for a provider you have already bound yourself — so a bad address
+or a refused registration surfaces where you called `BindAsync`, not in a background task. It serves
+and drains, and leaves unbinding to you. The SSH, Azure Relay and quick tunnel hosts use it.
+
 Tunnelled connections report `ctx.Connection.IsTunneled`, count against
 `MaxConcurrentConnections` like any other, and are drained by a graceful shutdown exactly like local
 ones.
@@ -282,6 +286,38 @@ The worst case for one tunnel at the relay is every connection stalled at once:
 
 An end that breaks the rules has that request reset, not the tunnel: sending past its window, or
 granting more than a window can hold. Malformed `Settings` drop the tunnel.
+
+## Metrics
+
+Every provider reports on the server's meter (`HttpServerTelemetry.MeterName`), tagged
+`shiny.tunnel.provider` with the provider's `Name` (`shiny-relay`, `ssh`, `azure-relay`, or the agent's
+name):
+
+| Instrument | Kind | What it counts |
+| --- | --- | --- |
+| `shiny.tunnel.connections` | counter | Connections the tunnel delivered |
+| `shiny.tunnel.connections.active` | up-down counter | Delivered connections still being served |
+| `shiny.tunnel.connection.duration` | histogram (s) | How long each was served |
+| `shiny.tunnel.link.drops` | counter | The tunnel's own link lost while it was meant to be up: the relay connection, the SSH session, Azure Relay going offline, or a [tunnel agent](/httpserver/tunnel-agents/) process exiting |
+| `shiny.tunnel.link.reconnects` | counter | Attempts to bring it back, `outcome` = `success` / `failure` |
+
+A link that stays down through several failed attempts is **one** drop and several failed reconnects,
+so drops count outages and the reconnect failures show how long each lasted. The connection
+instruments come from `RunTunnelAsync` and `ServeTunnelAsync`; a provider of your own gets them for
+free, and can report its link with `TunnelMetrics.LinkDropped` and `TunnelMetrics.LinkReconnected`.
+
+A `RelayServer` reports its side on the same meter:
+
+| Instrument | Kind | What it counts |
+| --- | --- | --- |
+| `shiny.relay.tunnels.active` | up-down counter | Registered tunnels |
+| `shiny.relay.tunnels.closed` | counter | `reason` = `connection_closed` / `disconnected` / `relay_stopped` |
+| `shiny.relay.registrations.rejected` | counter | `reason` = `invalid` / `unauthorized` / `capacity` / `duplicate` / `stopping` |
+| `shiny.relay.streams.active` | up-down counter | Public connections being forwarded down a tunnel |
+| `shiny.relay.streams.rejected` | counter | `reason` = `no_tunnel` (404) / `stream_limit` (503) / `misdirected` (421) |
+
+None of them carry the tunnel's host: on a shared relay that is one series per tenant, and the
+`TunnelConnected` / `TunnelDisconnected` events are the place for per-tunnel detail.
 
 ## Forwarded headers
 

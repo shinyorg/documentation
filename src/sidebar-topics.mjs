@@ -1825,7 +1825,6 @@ export const sidebarTopics = [
               { label: 'Protocols', link: 'httpserver/protocols', dateCreated: '2026-08-11', dateUpdated: '2026-08-11', showNew: false },
               { label: 'WebSockets', link: 'httpserver/websockets', dateCreated: '2026-08-11', dateUpdated: '2026-08-11', showNew: false },
               { label: 'Server-Sent Events', link: 'httpserver/sse', dateCreated: '2026-08-11', dateUpdated: '2026-08-11', showNew: false },
-              { label: 'Switchboard', link: 'httpserver/switchboard', dateCreated: '2026-09-29', dateUpdated: '2026-09-29' },
               { label: 'gRPC & gRPC-Web', link: 'httpserver/grpc', dateCreated: '2026-08-11', dateUpdated: '2026-08-11', showNew: false }
             ]
           },
