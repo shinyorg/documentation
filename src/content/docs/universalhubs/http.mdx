@@ -20,8 +20,14 @@ Where WebSockets can't go (a corporate proxy that strips the upgrade, a tunnel t
 served [without WebSockets](#without-websockets): Server-Sent Events down and plain POSTs up, and clients can fall back to
 it automatically.
 
+:::note[On ASP.NET Core]
+For hubs a server runs, behind ASP.NET Core's authentication and middleware, see [ASP.NET Core](/universalhubs/aspnetcore/):
+the same wire, so the clients on this page connect to it unchanged, and can share one connection over
+[HTTP/2](/universalhubs/aspnetcore/#websockets-over-http2).
+:::
+
 :::tip[Replacing the Switchboard]
-Universal Hubs covers what the HttpServer [Switchboard](/httpserver/switchboard/) does: hubs over HTTP with or without WebSockets,
+Universal Hubs covers what the HttpServer Switchboard did before 4.0 removed it ([moving over](#moving-from-the-switchboard)): hubs over HTTP with or without WebSockets,
 groups, [users](/universalhubs/hosting/#users), pushes from outside a hub (`IHubContext`),
 [client calls](/universalhubs/contracts/#client-calls-host--client-with-an-answer) the host waits on, resume with missed
 pushes replayed, and a [contract you can export](/universalhubs/contracts/#exporting-a-contract) for clients in another
@@ -178,3 +184,50 @@ becomes `wss`.
 - **Plane, hotel and public Wi-Fi** usually isolate clients from each other, so mDNS finds nothing there.
 
 See [How It Works](/universalhubs/how-it-works/#http) for the WebSocket session, the SSE routes and the TXT record.
+
+## Moving from the Switchboard
+
+`Shiny.Net.HttpServer.Switchboard` and `Shiny.Net.HttpServer.Switchboard.Client` are not published for HttpServer 4.0.
+The 3.x packages keep working against HttpServer 3.x and get no further releases. Switchboard was SignalR-shaped
+calling over Server-Sent Events and plain POSTs; a hub here does the same job on the same server.
+
+| Switchboard | Universal Hubs |
+| --- | --- |
+| A switchboard | A [hub](/universalhubs/hosting/#writing-a-hub) |
+| A line | A [connection](/universalhubs/hosting/#the-connection) |
+| The operator | [`IHubContext`](/universalhubs/hosting/#outside-a-hub-ihubcontext) |
+| Groups, users | [Groups](/universalhubs/hosting/#groups), [users](/universalhubs/hosting/#users) |
+| Client results | [Client calls](/universalhubs/contracts/#client-calls-host--client-with-an-answer) |
+| Resuming a dropped line | [Dropped links and resume](/universalhubs/hosting/#dropped-links--resume), missed pushes replayed |
+| Filters | [Filters](/universalhubs/hosting/#filters) |
+| SSE down, POSTs up | [Without WebSockets](/universalhubs/http/#without-websockets): `UseHttpSse`, or WebSockets with SSE as a fallback |
+| The exported contract | [Exporting a contract](/universalhubs/contracts/#exporting-a-contract) |
+| `shiny.switchboard.*` metrics | The hubs' own [metrics and traces](/universalhubs/hosting/#metrics-and-traces) |
+
+Where Switchboard kept every call an ordinary HTTP request, a hub is one session per connection. Authentication happens
+when the connection opens, and the request it was opened with is still there inside the hub:
+
+```csharp
+public override Task OnConnectedAsync(HubConnection connection)
+{
+    var user = connection.HttpContext()?.User;
+    return Task.CompletedTask;
+}
+```
+
+```bash
+dotnet remove package Shiny.Net.HttpServer.Switchboard
+dotnet add package Shiny.UniversalHubs.Http
+```
+
+```csharp
+// host: SSE and POSTs, as Switchboard was, reachable through a tunnel
+builder.Services.AddUniversalServer(server => server
+    .AddHub<ChatHub>("chat", hub => hub.UseHttpSse("_mychat._tcp", allowTunnel: true)));
+
+// client
+builder.Services.AddUniversalHubClient<IChatHub>("chat", o => o.UseHttpSse("_mychat._tcp"));
+```
+
+The hub runs on the HttpServer, so your own routes, middleware, TLS and tunnels stay where they are: configure them with
+`server.HttpServer(http => ...)`, or keep registering the server yourself and the hubs use it.

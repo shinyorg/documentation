@@ -138,6 +138,8 @@ export default defineConfig({
     },
   },
   redirects: {
+      // HttpServer Switchboard was removed in 4.0 - its migration notes live with Universal Hubs over HTTP
+      '/httpserver/switchboard': '/universalhubs/http/#moving-from-the-switchboard',
       // The Uno hosting guide lives with Core
       '/foundation/hosting/uno': '/client/core/uno',
       // Monorepo modules → /client (one shared release notes page)

@@ -293,6 +293,7 @@ export const sidebarTopics = [
             items: [
               { label: 'Bluetooth LE', showNew: false, link: 'universalhubs/bluetoothle', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
               { label: 'HTTP', showNew: false, link: 'universalhubs/http', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
+              { label: 'ASP.NET Core', showNew: true, link: 'universalhubs/aspnetcore', dateCreated: '2026-12-22', dateUpdated: '2026-12-22' },
               { label: 'Multipeer', showNew: false, link: 'universalhubs/multipeer', dateCreated: '2026-10-30', dateUpdated: '2026-11-26' },
               { label: 'Nearby', showNew: false, link: 'universalhubs/nearby', dateCreated: '2026-10-31', dateUpdated: '2026-11-26' },
               { label: 'Custom Transports', showNew: false, link: 'universalhubs/custom-transports', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' }

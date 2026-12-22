@@ -1,0 +1,143 @@
+---
+title: ASP.NET Core
+description: Serve hubs as ASP.NET Core endpoints on Kestrel - WebSockets, or Server-Sent Events and POSTs - behind the app's own authentication, authorization and middleware, for the same HTTP clients.
+---
+import NugetDownloads from '/src/components/NugetDownloads.astro';
+
+| | |
+|---------|---------|
+| ASP.NET Core | <NugetDownloads name="Shiny.UniversalHubs.AspNetCore" /> |
+
+`Shiny.UniversalHubs.AspNetCore` serves hubs from an ASP.NET Core app: each hub is an endpoint on Kestrel, behind the
+app's own authentication, authorization, rate limiting and middleware. It speaks the [HTTP](/universalhubs/http/)
+transport's wire, so the clients are the same: `HttpClientTransport` and `HttpSseClientTransport`, on phones, desktops and
+in the browser, connect to it with no change and no package of their own.
+
+Use it for a server: hubs a cloud service runs for its apps. Use [HTTP](/universalhubs/http/) for hubs on a device, which
+are found over mDNS and reached through tunnels. A hub can be served on both at once.
+
+## Hosting
+
+```csharp
+var builder = WebApplication.CreateSlimBuilder(args);
+builder.Services.AddAuthentication().AddJwtBearer();
+builder.Services.AddAuthorization();
+builder.Services.AddUniversalServer(server => server
+    .AddHub<ChatHub>("chat", h => h.UseAspNetCore(serverSentEvents: true)));
+
+var app = builder.Build();
+app.UseWebSockets();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapUniversalHubs().RequireAuthorization();
+app.Run();
+```
+
+`MapUniversalHubs(basePath = "/hubs")` maps every hub served on ASP.NET Core:
+
+| Route | What |
+|---|---|
+| `GET /hubs/{hub}` | The hub's WebSocket |
+| `GET /hubs/{hub}/sse` | Its event stream, for hubs served without WebSockets |
+| `POST /hubs/{hub}/sse/{line}` | The client's frames |
+| `DELETE /hubs/{hub}/sse/{line}` | The client hanging up |
+
+It returns the route group, so any endpoint convention applies to all of them: `.RequireAuthorization("hubs")`,
+`.RequireRateLimiting("per-user")`, `.RequireHost("api.example.com")`. It throws when no hub is served on ASP.NET Core.
+
+- `UseAspNetCore()` serves a hub over WebSockets, `UseAspNetCore(serverSentEvents: true)` also without them, and
+  `UseAspNetCoreSse()` without them only.
+- `server.AspNetCore()` sets it up for [dynamic hubs](/universalhubs/dynamic-hubs/).
+- The hubs start with the app and stop as it begins to stop, before Kestrel waits on open requests (each hub connection
+  is one). `server.AspNetCore(o => o.StartWithApp = false)` leaves it to you (`IUniversalHubHost.Start`).
+
+## Connecting
+
+```csharp
+services.AddUniversalHubClient<IChatHub>("chat", o => o.UseHttp(h => h.FallbackToServerSentEvents = true));
+
+await client.Connect(
+    HttpHubHost.FromUrl(new Uri("https://api.example.com")),
+    new HubConnectOptions("Alice")
+);
+```
+
+### WebSockets Over HTTP/2
+
+Each hub connection is normally a WebSocket on a TCP connection of its own. With `Http2`, the client asks for WebSockets
+over HTTP/2 (RFC 8441), and every hub connection to a host becomes a stream on one shared connection:
+
+```csharp
+o.UseHttp(h => h.Http2 = true);
+```
+
+- Over https, HTTP/2 is negotiated, and Kestrel offers it by default.
+- Over plain http, Kestrel speaks HTTP/2 only on an endpoint with nothing else on it:
+  `k.ListenAnyIP(5000, x => x.Protocols = HttpProtocols.Http2)`.
+- A host that doesn't take it is reached over HTTP/1.1, and remembered for that address for as long as the app runs.
+  Shiny.Net.HttpServer's hosts are among them, so the setting is safe for a client that reaches both.
+- A browser decides for itself, so the setting is ignored there.
+
+A native client can send a bearer token as a header through `MessageHandlerFactory`. A browser's WebSocket can't set
+headers: sign in with an [access token](/universalhubs/security/#signing-in) in the handshake, or a cookie.
+
+## Who They Are
+
+The request's user is the hub's: `Context.User` is ASP.NET Core's `HttpContext.User`, and by default the connection's
+user id is its name, so [users](/universalhubs/hosting/#users) and [`[HubRequires]`](/universalhubs/security/#who-may-call-what)
+work as they do everywhere else.
+
+The [acceptor](/universalhubs/security/#who-gets-in) runs on the request before it is upgraded, with ASP.NET Core's
+`HttpContext` as its evidence:
+
+```csharp
+server.Accept((ctx, ct) => ValueTask.FromResult(
+    ctx.AspNetCoreContext() is { } http && http.User.IsInRole("member")
+        ? HubAcceptResult.Accept(new Dictionary<string, string> { ["tenant"] = http.User.FindFirst("tenant")!.Value })
+        : HubAcceptResult.Reject("Members only")   // 403; Unauthenticated(...) is 401
+));
+```
+
+A hub reads the request with `Connection.AspNetCoreContext()`. An SSE line belongs to the user who opened it: a POST to it
+from anyone else is refused (403).
+
+## Your Own Routes
+
+To put a hub behind a route of your own, hand the request to the transport after your checks. What you pass becomes the
+connection's `HostProperties`, over what the acceptor attached:
+
+```csharp
+app.Map("/devices/{id}/chat", (HttpContext ctx, string id) => ctx.RequestServices
+    .GetRequiredService<AspNetCoreHostTransport>()
+    .AcceptAsync(ctx, "chat", new Dictionary<string, string> { ["device"] = id }, ctx.RequestAborted));
+```
+
+For SSE: `AspNetCoreSseHostTransport.OpenAsync` for the `GET`, and `PostAsync` / `HangUpAsync` for
+`POST` / `DELETE {that path}/{line}`.
+
+## Settings
+
+```csharp
+server.AspNetCore(o =>
+{
+    o.AllowedOrigins("https://app.example.com");
+    o.KeepAliveInterval = TimeSpan.FromSeconds(15);
+});
+```
+
+| Setting | Default | What |
+|---|---|---|
+| `AllowedOrigins(...)` / `AllowAnyOrigin()` | this server's own | Web pages that may connect. ASP.NET Core's CORS doesn't cover WebSockets, so this does. Native apps send no origin. |
+| `KeepAliveInterval` | 15 seconds | WebSocket pings and SSE comments, so proxies keep an idle connection open |
+| `StartWithApp` | `true` | Start and stop the hubs with the app |
+
+The largest message is the hub's `MaxPayloadSize` (or a file chunk) plus the framing; a WebSocket message over it closes
+the socket (`1009`), and a larger POST is answered `413`.
+
+## Things to Know
+
+- There's no mDNS or tunnel here: clients are given the address.
+- `AspNetCoreHostTransport` and `AspNetCoreSseHostTransport` are transports of their own type, beside
+  `HttpHostTransport` and `HttpSseHostTransport`, so one hub can be served on both servers. Their `DisplayName`s are the
+  wire's, `HTTP` and `HTTP (SSE)`, as the clients see it.
+- It is AOT-clean: the routes are plain request delegates, with nothing bound by reflection.

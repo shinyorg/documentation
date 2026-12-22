@@ -344,19 +344,64 @@ builder.Services.AddOpenTelemetry()
     .WithTracing(x => x.AddSource(HubDiagnostics.Name));
 ```
 
+When the app's services have an `IMeterFactory` (`services.AddMetrics()`, which a .NET host adds for you), the hubs and
+clients of that container use a `Meter` of their own from it, under the same name, so the app's tests can read them with
+`MetricCollector`. Without one, every host and client in the process shares one `Meter`.
+
+**On the host**
+
 | Metric | |
 |---|---|
 | `shiny.hubs.connections` | Clients connected, held ones included |
 | `shiny.hubs.call.duration` | How long calls and streams ran; its count is the number of calls, and `error.type` marks the failed ones |
+| `shiny.hubs.call.slow` | Calls that ran longer than the [slow call threshold](#slow-calls) |
 | `shiny.hubs.call.refused` | Calls refused because the client had too many |
+| `shiny.hubs.handshake.duration` | How long the hub took to admit a client (sign-in, `ValidateClient`, `OnConnectedAsync`); `outcome` is `accepted` or `refused` |
+| `shiny.hubs.accept.duration` | How long the [acceptor](/universalhubs/security/) took; `outcome` is `accepted` or `refused` |
+| `shiny.hubs.connection.duration` | How long clients stayed, by `reason` (`ClientDisconnect`, `ClientTimeout`, `ServerDisconnect`...) |
+| `shiny.hubs.connection.resume` | Clients whose link dropped, by `outcome`: `held`, then `resumed`, `expired`, `failed` or `refused` |
+| `shiny.hubs.client_call.duration` | How long clients took to answer the host's [client calls](/universalhubs/contracts/) |
 | `shiny.hubs.push.sent` | Pushes, one for each client they went to |
 | `shiny.hubs.message.replaced` | [State](/universalhubs/contracts/#delivery-when-a-link-cant-keep-up) a newer one took the place of before it was sent |
 | `shiny.hubs.io`, `shiny.hubs.queued` | Bytes in and out, and bytes waiting to be sent (not over Bluetooth GATT) |
 | `shiny.hubs.lanes` | [Files, media and client streams](/universalhubs/files/) open now |
 | `shiny.hubs.game.tick.duration` | How long a [game's](/universalhubs/games/) ticks took |
+
+**On the client**
+
+| Metric | |
+|---|---|
+| `shiny.hubs.client.call.duration` | How long the app waited for its calls and streams, the link included |
+| `shiny.hubs.client.connect.duration` | How long connecting over a transport took; `outcome` is `connected`, `refused` or `failed` |
+| `shiny.hubs.client.disconnect` | Connections that ended, by `reason` |
+| `shiny.hubs.client.reconnect` | Links that dropped (`dropped`) and came back (`resumed`) |
+| `shiny.hubs.client.push.received` | Pushes received |
 | `shiny.hubs.client.round_trip` | A client's pings to its host |
 
-Tags name the hub (by its class, `GameHub`; a dynamic hub by its name), method and transport, never a connection or a user.
+Tags name the hub (on the host by its class, `GameHub`, a dynamic hub by its name; on the client by the name it was
+registered with), the method, the transport, and for connections the outcome or reason. They never name a connection or
+a user.
+
+**Traces.** Each call is a span on the client (`chat/Send`, kind Client) and one on the host (`ChatHub/Send`, kind
+Server). The client sends its span with the call, so the host's span hangs under it: one trace runs from a tap in the
+app, through the call, into whatever the hub method does on the host, even across Bluetooth. Connecting is a span on
+both sides too (`connect ChatHub`), and so are the acceptor and the host's client calls. A span that failed has the
+exception's type, never its message: traces leave the device.
+
+A client only sends its trace to a host that says in its handshake that it reads one, so an older host never sees it.
+It adds at most 26 bytes to a call, and only when the call has a span to send.
+
+#### Slow Calls
+
+```csharp
+services.AddUniversalServer(server => server
+    .Configure(o => o.SlowCallThreshold = TimeSpan.FromSeconds(1))     // every hub
+    .AddHub<ReportHub>("reports", hub => hub.SlowCalls(TimeSpan.FromSeconds(10)))  // this one is allowed longer
+    .AddHub<GameHub>("game", hub => hub.SlowCalls(TimeSpan.Zero)));     // and this one never warns
+```
+
+A call that runs longer is logged as a warning, `ReportHub.Build took 12840 ms over HTTP - slower than 10000 ms`, and
+counted in `shiny.hubs.call.slow`. Streams aren't, because they run for as long as the client reads them. Off by default.
 
 ## Outside a Hub: IHubContext
 
