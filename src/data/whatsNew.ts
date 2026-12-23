@@ -35,12 +35,12 @@ export const whatsNew: WhatsNewItem[] = [
     description: "<code>Platform.Maui.Drawn</code> writes a control once for Skia, Impeller, Microsoft.Maui.Graphics and stock MAUI. On it, one <code>Shiny.Maui.Controls.Drawn</code>, <code>Camera.Drawn</code> and <code>MediaElement.Drawn</code> serve every drawn backend, with video and camera drawn in the scene; with the web, Office and tvOS packages they become ten NuGet packages with their own version (<code>controls-v</code> tags, 1.0.0-beta.1; the drawn layer is 0.1.0-beta.1)."
   },
   {
-    date: "2026-12-10",
-    title: "Shiny.Orbit: watch and car apps in C#",
-    tag: "preview",
+    date: "2026-12-17",
+    title: "Shiny.Orbit: watch, TV and car apps, widgets and notifications in C#",
+    tag: "beta",
     href: "/orbit/",
     icon: "rocket",
-    description: "Elm-style MVU for the screens around the phone. One project builds a watchOS app (SwiftUI, NativeAOT, with live-mode debugging and Hot Reload) and a Wear OS app (Compose for Wear OS); one <code>CarProgram</code> renders CarPlay and Android Auto; typed messages keep the phone and watch in sync; <code>UseCarProgram</code>, <code>UseWatchCompanion</code> and <code>&lt;WatchApp&gt;</code> plug it into .NET MAUI. A preview, first NuGet release coming."
+    description: "Elm-style MVU for the screens around the phone. One project builds a watchOS app (SwiftUI, NativeAOT, with live-mode debugging and Hot Reload) and a Wear OS app (Compose for Wear OS); another builds tvOS and Android TV apps with focus modifiers for the remote (preview); one <code>CarProgram</code> renders CarPlay and Android Auto. The same programs draw iPhone and Android widgets, Apple Watch complications, Wear OS tiles and custom notification views. Typed messages keep the phone and watch in sync, and <code>Shiny.Orbit.Maui</code> plugs it all into .NET MAUI. 1.0.0-beta.1 on NuGet."
   },
   {
     date: "2026-12-09",
