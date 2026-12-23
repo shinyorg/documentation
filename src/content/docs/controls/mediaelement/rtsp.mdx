@@ -1,0 +1,88 @@
+---
+title: RTSP & IP Cameras
+description: Play live rtsp:// streams from IP cameras, NVRs and encoders in a MAUI MediaElement on Android, iOS, Mac Catalyst, macOS, Windows and Linux, and give your own source types their own player
+---
+import { Aside } from '@astrojs/starlight/components';
+
+An `rtsp://` or `rtsps://` source plays like any other. A string in XAML becomes an `RtspMediaSource`, and the element picks the player that can open it.
+
+```xml
+<media:MediaElement Source="rtsp://viewer:secret@192.168.1.20/stream1" AutoPlay="True" />
+```
+
+Set the options in code when you need credentials kept out of the URL or a particular transport:
+
+```csharp
+player.Source = new RtspMediaSource
+{
+    Uri = new Uri("rtsp://192.168.1.20/stream1"),
+    UserName = "viewer",            // overrides the URL's user info
+    Password = cameraPassword,      // never shown by ToString()
+    Transport = RtspTransport.Tcp,  // Auto (default) | Tcp | Udp
+    Timeout = TimeSpan.FromSeconds(10),
+    LowLatency = true,              // default
+    IncludeAudio = true             // default
+};
+```
+
+| Property | Default | |
+| --- | --- | --- |
+| `Uri` | | `rtsp://`, `rtsps://`, `rtspt://` (TCP) or `rtspu://` (UDP) |
+| `UserName` / `Password` | from the URL | Basic or Digest login |
+| `Transport` | `Auto` | `Tcp` gets through NAT, firewalls and VPNs; `Auto` lets the player choose |
+| `Timeout` | 10 s | no packets for this long ends the stream with `MediaFailed` |
+| `LowLatency` | `true` | play close behind live instead of building a buffer |
+| `IncludeAudio` | `true` | `false` sets up the video track only |
+
+## Platforms
+
+| Platform | Player | Notes |
+| --- | --- | --- |
+| Android | ExoPlayer's RTSP module | H.264, H.265, AAC, AC-3, Opus, PCM. `Tcp` forces RTP over TCP; `Auto` and `Udp` start on UDP and fall back. Analyzers and audio filters work. |
+| iOS, Mac Catalyst, macOS | Shiny's RTSP client | AVPlayer has no RTSP, so Shiny connects itself and hands the frames to VideoToolbox and AudioToolbox. H.264 or H.265 video, AAC or G.711 audio. Always TCP. No PiP, AirPlay, background audio, analyzers or audio filters for RTSP. |
+| Windows | Media Foundation | `LowLatency` turns on real-time playback. `Transport` has no effect. |
+| Linux | GStreamer `rtspsrc` | Needs `gst-plugins-good` (and `gst-libav` for H.265 and AAC). `Transport` maps to `rtspt://`/`rtspu://`. `LowLatency` has no effect. |
+| Blazor | — | Not supported: a browser can't open an RTSP connection. Repackage the stream on a server (MediaMTX serves LL-HLS and WebRTC) and play that URL. |
+
+## Live behaviour
+
+A live stream has no end, so the scrubber, the duration label and the speed button hide themselves. `Duration` stays zero, and `Position` counts how long the stream has been showing. `MediaOpened` fires once the stream is connected.
+
+- `Pause` stops showing the stream, and `Play` goes back to live, not to where it paused.
+- `Stop` ends the session; `Play` afterwards connects again.
+- A wrong password, an unreachable camera or a stream that stops sending raises `MediaFailed` with a readable message.
+
+## A player per source type
+
+Like MAUI's `ImageSource`, the kind of `MediaSource` decides what plays it. `MediaPlayerBackends.Register<TSource>` gives a source type, and its subclasses, a player of its own. Anything not registered uses `MediaPlayerBackends.Factory`. When `Source` changes to a kind that another player handles, the element swaps players and keeps its settings, analyzers, audio filter and fullscreen page.
+
+```csharp
+// replace the built-in RTSP player
+MediaPlayerBackends.Register<RtspMediaSource>(() => new MyVlcBackend());
+
+// or play a source type of your own
+public sealed class MjpegMediaSource : MediaSource
+{
+    public Uri? Uri { get; set; }
+}
+
+MediaPlayerBackends.Register<MjpegMediaSource>(() => new MjpegBackend());
+```
+
+`Unregister<TSource>()` goes back to the default, and `GetFactory(source)` says which factory would play a source.
+
+## Trying it without a camera
+
+[MediaMTX](https://github.com/bluenviron/mediamtx) and ffmpeg make a test camera:
+
+```bash
+docker run --rm -p 8554:8554 bluenviron/mediamtx
+ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 -f lavfi -i sine \
+  -c:v libx264 -tune zerolatency -g 30 -c:a aac -f rtsp rtsp://localhost:8554/test
+```
+
+Play `rtsp://localhost:8554/test`, or `rtsp://10.0.2.2:8554/test` from the Android emulator. The sample app's **RTSP Camera** page has boxes for the URL and credentials and a transport switch.
+
+<Aside type="tip">
+Keyframes every second or two (`-g 30` above) matter: a player can only start, and recover from a lost packet, at a keyframe. Many cameras send one every few seconds by default, so the picture takes that long to appear.
+</Aside>

@@ -1024,6 +1024,7 @@ export const sidebarTopics = [
           { label: 'AirPlay & Casting', link: 'controls/mediaelement/airplay-casting', dateCreated: '2026-12-04', dateUpdated: '2026-12-04' },
           { label: 'Analyzers & Captions', link: 'controls/mediaelement/analysis', dateCreated: '2026-11-13', dateUpdated: '2026-11-13' },
           { label: 'Audio Filters', link: 'controls/mediaelement/audio-filters', dateCreated: '2026-12-22', dateUpdated: '2026-12-22' },
+          { label: 'RTSP & IP Cameras', link: 'controls/mediaelement/rtsp', platform: 'maui', dateCreated: '2026-12-23', dateUpdated: '2026-12-23' },
           { label: 'Blazor Usage', link: 'controls/mediaelement/blazor', dateCreated: '2026-08-12', dateUpdated: '2026-08-12' },
           { label: 'Try It In Blazor', link: 'controls/mediaelement/try-blazor', dateCreated: '2026-11-18', platform: 'blazor' },
         ]
