@@ -59,6 +59,68 @@ care about the two token callbacks.
 Set `RequestPushToken = false` on `LiveActivityRequest` if a particular activity is app-driven and does not
 need a token.
 
+## Broadcast channels (iOS 18+)
+
+When the same update goes to many people — a game score, a train's delay — tracking one token per activity
+and sending one push each is wasteful. iOS 18 lets an activity **subscribe to an APNs broadcast channel**
+instead: one push to the channel updates every activity following it. Your server creates the channel
+(Apple's channel management API — `IApnsBroadcastService.CreateChannel` in `Shiny.Extensions.Push`) and gives
+the channel id to the app, which starts the activity with it:
+
+```csharp
+var activity = await liveActivities.Start(new LiveActivityRequest
+{
+    Content          = new LiveActivityContent { Title = "Leafs 2 - 1 Habs", ShortStatus = "2-1" },
+    Attributes       = new Dictionary<string, string> { ["gameId"] = "g-1234" },
+    ChannelId        = channelIdFromYourServer,
+    RequestPushToken = false     // a channel and a per-activity token are mutually exclusive
+});
+```
+
+- `ChannelId` together with `RequestPushToken = true` (the default) throws `ArgumentException` — set it to
+  `false`. There is no per-activity token for a channel activity, so `OnPushTokenChanged` never fires for it.
+- **Below iOS 18** `Start` throws `NotSupportedException` for a channel request. To support older devices,
+  check the OS version and fall back to a per-activity token (and per-token updates from your server):
+
+  ```csharp
+  var useChannel = OperatingSystem.IsIOSVersionAtLeast(18);
+  var request = new LiveActivityRequest
+  {
+      Content          = content,
+      ChannelId        = useChannel ? channelId : null,
+      RequestPushToken = !useChannel
+  };
+  ```
+
+- The server then broadcasts with `apns-channel-id` and `apns-push-type: liveactivity`; the `content-state`
+  is the same `LiveActivityContentSchema` JSON described below. See
+  [broadcast channels](/extensions-push/live-activities/#broadcast-channels-ios-18) for the server side.
+- Channels are per APNs environment: a channel created in sandbox doesn't work for an App Store build.
+
+### Android: an FCM topic stands in for the channel
+
+Android has no broadcast channels, and `ChannelId` is ignored there (it is still validated, so the same
+request works on both platforms). Map the channel to an **FCM topic** of the same name: subscribe through
+`Shiny.Push` tags, publish the same update to the topic as a data message from your server, and apply it
+in your push delegate. Android activity ids are created on the device, so the app keeps its own map from
+channel to activity id:
+
+```csharp
+await push.Tags!.AddTag(channelId);   // FCM topic subscription (IPushTagSupport)
+activityIds[channelId] = activity.Id; // remember which local activity follows this channel
+
+public class MyPushDelegate(ILiveActivityManager liveActivities, IMyActivityMap activityIds) : PushDelegate
+{
+    public override async Task OnReceived(PushNotification notification)
+    {
+        if (notification.Data.TryGetValue("channel", out var channel) && activityIds.TryGet(channel, out var id))
+            await liveActivities.Update(id, MapContent(notification.Data));
+    }
+}
+```
+
+Unsubscribe (`RemoveTag`) when the activity ends.
+
 ## Sending from the server
 
 `Shiny.Extensions.Push` builds the three lifecycle pushes and enforces the fields each one requires — Live

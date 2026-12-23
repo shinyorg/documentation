@@ -99,6 +99,75 @@ public class CleanupJob : Job
 }
 ```
 
+## User-Initiated Jobs
+
+Some work isn't periodic at all: the user taps **Export**, **Render** or **Sync now** and waits for it. That work should keep running when they switch apps, with progress the OS shows for you. Implement `IUserInitiatedJob` and start it with `RunUserInitiated`:
+
+```csharp
+using Shiny.Jobs;
+
+public class ExportVideoJob(IVideoExporter exporter) : IUserInitiatedJob
+{
+    public async Task Run(IUserInitiatedJobContext context, CancellationToken cancelToken)
+    {
+        var frames = exporter.FrameCount;
+        for (var i = 0; i < frames; i++)
+        {
+            cancelToken.ThrowIfCancellationRequested();
+            await exporter.RenderFrame(i, cancelToken);
+            context.ReportProgress(i + 1, frames);
+        }
+        context.UpdateText("Export complete", exporter.OutputName);
+    }
+}
+```
+
+```csharp
+// from a button handler - the app must be in the foreground
+var result = await jobManager.RunUserInitiated<ExportVideoJob>(
+    new UserInitiatedJobRequest("export-video", "Exporting video", "Preparing…")
+);
+
+if (!result.Success)
+    logger.LogWarning(result.Exception, "The export failed or was stopped");
+```
+
+There is nothing to register for the job itself: it is created for each run with constructor injection, and disposed afterwards if it implements `IDisposable`. The job manager has to be registered - `AddJob<T>()` does it, or call `services.AddUserInitiatedJobs()` in an app with no scheduled jobs.
+
+| Platform | How it runs | `IsUserInitiatedSupported` |
+|----------|-------------|----------------------------|
+| iOS 26+ | A `BGContinuedProcessingTask` with the system's progress UI. Expiration (the user stopping it, or iOS reclaiming resources) cancels the token | `true` (needs the Info.plist entry below) |
+| iOS < 26, Mac Catalyst, tvOS | In process, inside `UIApplication.BeginBackgroundTask` - roughly 30 seconds once backgrounded | `false` |
+| Android 14+ | A user-initiated job (`JobInfo.Builder.setUserInitiated`) with its own progress notification. Stopping it from Task Manager cancels the token | `true` |
+| Android 8 - 13 | In process, while a foreground service keeps the app in the foreground | `false` |
+| Windows, Linux, macOS, Blazor, plain .NET | In process, no system UI | `false` |
+
+Things to know:
+
+- **Tell a user stop from an OS stop.** When the token fires, `context.IsStoppedByUser` is `true` if the user stopped the job from the system UI - abandon the work - and `false` if the OS took its time back or the caller cancelled - keep it for later. Android 14+ reports it from the stop reason (`USER`). On iOS 26+ it is set when the continued processing task expires: iOS doesn't say who ended it, but while the job keeps reporting progress, that is almost always the user. Jobs run in process never see it.
+- **Start it from the foreground.** iOS and Android only accept the request from a visible app, so `RunUserInitiated` throws `InvalidOperationException` otherwise. It also throws when the same `Identifier` is already running, or when iOS has no room and `Strategy` is `UserInitiatedSubmitStrategy.Fail` (use `Queue` to let iOS start it later). Anything that goes wrong *inside* the job, cancellation included, comes back as the `JobRunResult`.
+- **`Identifier`** takes letters, digits, `.`, `-` and `_` only. `Title` must not be empty.
+- **Report progress often.** iOS expires a continued processing task that stops reporting. `ReportProgress(completed, total)` clamps `completed` to `0..total`, and a `total` of 0 shows indeterminate progress. Android notification updates are rate limited for you.
+- **`RequiresNetwork: true`** puts a network constraint on the Android job. Android 14 insists on one for every user-initiated job, so Shiny adds it even when you don't ask, if the OS rejects the job without it.
+
+### iOS setup
+
+Add `com.shiny.userjob.*` to `BGTaskSchedulerPermittedIdentifiers`. Every request is submitted as `com.shiny.userjob.<Identifier>`, and one launch handler serves them all - [user-initiated HTTP transfers](/client/httptransfers/transfers/#user-initiated-transfers) included. No background mode is needed.
+
+```xml
+<key>BGTaskSchedulerPermittedIdentifiers</key>
+<array>
+    <!-- the four com.shiny.job* entries, if you also schedule jobs -->
+    <string>com.shiny.userjob.*</string>
+</array>
+```
+
+Without it, iOS 26 runs the job in process inside `BeginBackgroundTask` and `IsUserInitiatedSupported` is `false`.
+
+### Android setup
+
+Nothing. `Shiny.Jobs` adds `RUN_USER_INITIATED_JOBS` and `FOREGROUND_SERVICE` to your merged manifest. The foreground service used on Android 13 and lower has no `foregroundServiceType`, so it adds no Google Play foreground service declaration. Ask for `POST_NOTIFICATIONS` on Android 13+ if you want the progress notification to be visible; the job runs either way.
+
 ## Stateful Jobs
 
 For jobs that need to persist state between runs, see [Stateful Services](../other/statefulservices).

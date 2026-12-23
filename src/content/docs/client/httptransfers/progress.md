@@ -25,6 +25,10 @@ builder.Services.AddTransferProgress(opts =>
 progress firehose down to one update a second, aggregates a batch into a single figure, and starts, updates
 and retires the surface — including when iOS relaunches your app in the background to finish a transfer.
 
+:::note[User-initiated transfers]
+A transfer queued with [`UserInitiated = true`](/client/httptransfers/transfers/#user-initiated-transfers) that the OS accepted (iOS 26+, Android 14+) gets the system's own progress UI instead, so this manager leaves it out.
+:::
+
 ## Platform behaviour
 
 | Platform | Surface |

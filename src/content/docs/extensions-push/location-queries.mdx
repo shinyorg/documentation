@@ -1,0 +1,136 @@
+---
+title: Location Queries
+---
+
+import NugetBadge from '/src/components/NugetBadge.astro';
+
+<NugetBadge name="Shiny.Extensions.Push" />
+
+"Where is this device right now?" Your server sends a push, the device gets a location and POSTs it back,
+and the user sees nothing. This is the server half of **Shiny.Locations.Push**: `ILocationQueryService`
+sends the query, signs a one-time reply URL, and hands you the reply.
+
+```csharp
+using Shiny.Extensions.Push;
+using Shiny.Extensions.Push.Location;
+
+builder.Services.AddPushNotifications(push =>
+{
+    push.AddApns(o => { /* … */ });
+    push.AddFcm(o => { /* … */ });
+
+    push.AddLocationQueries(o =>
+    {
+        o.ReplyBaseUri = new Uri("https://api.example.com/location-replies");
+        o.SigningKey   = Convert.FromBase64String(builder.Configuration["LocationQueries:Key"]!);
+    });
+});
+
+var app = builder.Build();
+app.MapLocationQueryReplies("/location-replies");   // Shiny.Extensions.Push.AspNetCore
+```
+
+```csharp
+var reply = await locationQueries.Ask(target, TimeSpan.FromSeconds(30));
+
+if (reply is null)
+    return Results.StatusCode(504);                     // no answer in time
+
+if (reply.Outcome != LocationReplyOutcome.Ok)
+    return Results.Ok(new { reply.Outcome });           // denied / timeout / unavailable
+
+return Results.Ok(new { reply.Latitude, reply.Longitude, reply.HorizontalAccuracy, reply.Timestamp });
+```
+
+`Ask` returns null when no valid reply arrives within the timeout, and throws `LocationQueryException` when
+the push itself is rejected (check `ex.Result.Status` — a `TokenExpired` means the device is gone).
+
+## Targets and tokens
+
+The target is a `DeviceRegistration`; its `AppId` and `Environment` pick credentials exactly like a
+normal send.
+
+| Platform | `DeviceToken` | What is sent |
+|---|---|---|
+| iOS | the **location push token** from `CLLocationManager.startMonitoringLocationPushes` — not the regular push token | APNs `apns-push-type: location`, `apns-topic: {bundleId}.location-query`, priority 10, body `{"aps":{}, "shinyLocationQueryId": "…", "shinyLocationQueryReplyUri": "…"}` |
+| Android | the normal FCM token | FCM HTTP v1 data-only message, `android.priority` HIGH, data `shinyLocationQueryId`, `shinyLocationQueryReplyUri` |
+
+Pass `extraData` to `Ask` or `SendLocationQuery` to add your own string values (top-level keys on iOS,
+data entries on Android); they can't override the two contract keys. Other platforms throw
+`NotSupportedException`.
+
+:::caution[Apple entitlement]
+iOS location pushes need the `com.apple.developer.location.push` entitlement, which Apple grants only on
+request for approved use cases (for example, someone sharing their location with family who ask for it),
+plus **Always** location authorization on the device.
+:::
+
+On iOS a Core Location app extension answers, not your app, so no C# runs on the device when the query
+arrives — that's why the reply instructions travel in the push.
+
+## The reply
+
+The device POSTs `application/json` to the reply URL:
+
+```json
+{
+  "queryId": "4f0c…",
+  "outcome": "ok",                       // ok | denied | timeout | unavailable
+  "latitude": 43.6532, "longitude": -79.3832, "horizontalAccuracy": 12.0,
+  "altitude": 91.0, "verticalAccuracy": 4.0, "speed": 0.0, "course": null,
+  "timestamp": "2026-12-23T16:02:11Z",
+  "platform": "ios"                      // ios | android | windows | macos | maccatalyst
+}
+```
+
+`MapLocationQueryReplies` answers:
+
+| Status | When |
+|---|---|
+| 204 | accepted — or a duplicate of an accepted reply (so a retrying device stops) |
+| 400 | unparseable body, missing values, or a body `queryId` that isn't the signed one |
+| 403 | the signature doesn't match |
+| 410 | the reply URL has expired |
+| 415 | not JSON |
+
+The endpoint allows anonymous requests on purpose: the device holds no credentials, and the signed URL is
+the authentication. It is a hand-written request delegate with source-generated JSON, so it is AOT-safe.
+
+## Signed reply URLs
+
+```
+{ReplyBaseUri}?q={queryId}&exp={unixSeconds}&sig={base64url(HMACSHA256(SigningKey, utf8(queryId + "." + exp)))}
+```
+
+The URL is opaque to the device. `Ask` makes it valid for its timeout plus `ReplyGrace` (30 seconds by
+default), so a reply in flight at the timeout is still accepted. Verification checks the signature in
+constant time, then the expiry. `LocationQuerySigner` exposes `CreateReplyUri`, `Sign` and `Verify` if you
+build the flow yourself. The signing key must be at least 32 bytes, and every instance that accepts replies
+needs the same key.
+
+## Scaling out and late replies
+
+`Ask` correlates replies **in memory**, so the reply must reach the instance that asked. Behind a load
+balancer either route the reply endpoint stickily, or skip `Ask` and use the two building blocks:
+
+```csharp
+push.AddLocationReplyHandler<SaveLastKnownLocation>();   // scoped, additive
+
+var queryId  = Guid.NewGuid().ToString("N");
+var replyUri = locationQueries.CreateReplyUri(queryId, TimeSpan.FromMinutes(2));
+var result   = await locationQueries.SendLocationQuery(target, queryId, replyUri);
+
+public class SaveLastKnownLocation(AppDbContext db) : ILocationReplyHandler
+{
+    public async Task OnReply(LocationReply reply, CancellationToken ct = default)
+    {
+        db.Locations.Add(new(reply.QueryId, reply.Latitude, reply.Longitude, reply.Timestamp));
+        await db.SaveChangesAsync(ct);
+    }
+}
+```
+
+Handlers run once per query id for every accepted reply, including ones that arrive after `Ask` gave up.
+
+Location queries go straight to the APNs or FCM provider. They don't pass through the repository,
+interceptors or metrics, and a dead token is reported in the result rather than pruned.

@@ -1,9 +1,9 @@
 ---
 title: Device Monitoring
-description: Network connectivity and battery state with IConnectivity and IBattery
+description: Network connectivity (including metered networks), battery state and thermal state with IConnectivity, IBattery and IThermalMonitor
 ---
 
-`Shiny.Core` includes two small monitors: `IConnectivity` for network reachability and `IBattery` for power state. Shiny's modules use them to decide when to run. Jobs, for example, use them to honour `RequiredInternetAccess` and `BatteryNotLow`. You can inject them in your own code too.
+`Shiny.Core` includes three small monitors: `IConnectivity` for network reachability and cost, `IBattery` for power state, and `IThermalMonitor` for how hot the device is running. Shiny's modules use them to decide when to run. Jobs, for example, use them to honour `RequiredInternetAccess` and `BatteryNotLow`. You can inject them in your own code too.
 
 ## Registration
 
@@ -20,9 +20,10 @@ To use them yourself, or on plain .NET (Linux, console) where the modules can't 
 ```csharp
 services.AddConnectivity();
 services.AddBattery();
+services.AddThermalMonitor(); // no module adds this one - call it yourself
 ```
 
-Neither replaces an existing registration, so they are safe to call even if a module already registered them. The call is the same everywhere, and it all comes from `Shiny.Core`: on the plain `net11.0` build it picks the browser implementation on Blazor WebAssembly (`OperatingSystem.IsBrowser()`) and the Linux one on Linux (`OperatingSystem.IsLinux()`). Plain .NET on Windows or macOS gets the `System.Net.NetworkInformation` connectivity monitor and no battery, because there is no battery API to read there.
+None of them replaces an existing registration, so they are safe to call even if a module already registered them. The call is the same everywhere, and it all comes from `Shiny.Core`: on the plain `net11.0` build it picks the browser implementation on Blazor WebAssembly (`OperatingSystem.IsBrowser()`) and the Linux one on Linux (`OperatingSystem.IsLinux()`). Plain .NET on Windows or macOS gets the `System.Net.NetworkInformation` connectivity monitor and no battery, because there is no battery API to read there.
 
 ### Using your own implementation
 
@@ -48,6 +49,7 @@ public interface IConnectivity
     event EventHandler? Changed;
     ConnectionTypes ConnectionTypes { get; }  // [Flags] None, Unknown, Bluetooth, Wired, Wifi, Cellular
     NetworkAccess Access { get; }             // Unknown, None, Local, ConstrainedInternet, Internet
+    bool IsMetered { get; }                   // the connection costs money or data allowance
 }
 ```
 
@@ -66,7 +68,33 @@ public class SyncService(Shiny.Net.IConnectivity connectivity) : IDisposable
 }
 ```
 
-`IsInternetAvailable(allowConstrained: true)` returns `true` for `Internet`, and also for `ConstrainedInternet` (a captive portal or low-data mode) unless you pass `false`. Check `ConnectionTypes.HasFlag(ConnectionTypes.Wifi)` if you want to hold large transfers until the device is on Wi-Fi.
+`IsInternetAvailable(allowConstrained: true)` returns `true` for `Internet`, and also for `ConstrainedInternet` (a captive portal, Low Data Mode or roaming) unless you pass `false`.
+
+### Metered networks
+
+`IsMetered` is `true` when the connection costs the user money or data allowance: cellular, a phone's hotspot, a Wi-Fi network the user marked as metered, or the browser's Data Saver. It is a separate question from `ConstrainedInternet` - a network can be metered, constrained, both or neither - and it is `false` when there is no connection.
+
+To hold large transfers or optional syncs until the connection is cheap, check `IsUnmeteredInternetAvailable()` - internet that is neither constrained nor metered - rather than `ConnectionTypes.HasFlag(ConnectionTypes.Wifi)`. Wi-Fi can be metered, and Ethernet isn't Wi-Fi:
+
+```csharp
+if (connectivity.IsUnmeteredInternetAvailable())
+    await this.UploadVideos();
+
+// or with the enum (Shiny.Jobs has its own InternetAccess - qualify it if you import both)
+connectivity.IsInternetAvailable(Shiny.Net.InternetAccess.Unmetered);
+```
+
+Shiny's own modules use the same check: the HttpClient transfer loop (Android, Windows, Linux, macOS) holds a transfer with `UseMeteredConnection = false` as `PausedByCostedNetwork` while `IsMetered` is true, Data Sync does the same for `SyncEndpoint.UseMeteredConnection`, and in-process jobs registered with `InternetAccess.Unmetered` wait for it.
+
+| Platform | `IsMetered` source |
+|----------|--------------------|
+| Android | The active network lacks `NET_CAPABILITY_NOT_METERED` (and, on API 30+, `NET_CAPABILITY_TEMPORARILY_NOT_METERED`) |
+| iOS / Mac Catalyst / tvOS / macOS | `NWPath.isExpensive` |
+| Windows | The internet profile's `ConnectionCost` is `Fixed` or `Variable`, roaming, or approaching / over its data limit |
+| Linux | A cellular (WWAN) interface is up. NetworkManager's per-connection metered setting is not read |
+| Blazor WASM | `navigator.connection.saveData`, or a `cellular` connection type (Chromium only; `false` elsewhere) |
+
+`IsMetered` is a default interface member, so an `IConnectivity` you wrote before it existed still compiles. Unless you implement it, it treats any cellular connection as metered.
 
 ## Battery
 
@@ -85,9 +113,42 @@ public interface IBattery
 
 `PowerSource` says where power comes from. Only Android and Linux can tell USB and wireless charging from mains; elsewhere any external power reads `AC`. `EnergySaverStatus` is the operating system's energy saver: Low Power Mode on iOS, Mac Catalyst and macOS 12+, Battery Saver on Android, Energy Saver on Windows, and the power-saver profile on Linux. `Changed` fires when either changes, as well as the status and level.
 
+## Thermal State
+
+```csharp
+public interface IThermalMonitor
+{
+    event EventHandler? Changed;
+    ThermalState State { get; }  // Unknown, Nominal, Fair, Serious, Critical
+}
+```
+
+`IThermalMonitor` reports how hot the device is running, in the four levels Apple uses. Back off optional work, such as prefetching, image processing or a high-accuracy GPS mode, while the system is throttling. `IsThrottled()` is `true` at `Serious` and `Critical`:
+
+```csharp
+public class Prefetcher(Shiny.Power.IThermalMonitor thermal)
+{
+    public async Task Run()
+    {
+        if (thermal.IsThrottled())
+            return; // try again later
+
+        await this.PrefetchImages();
+    }
+}
+```
+
+| Platform | Source |
+|----------|--------|
+| iOS / Mac Catalyst / tvOS / macOS | `NSProcessInfo.thermalState` and `NSProcessInfoThermalStateDidChangeNotification` |
+| Android 10+ (API 29) | `PowerManager.currentThermalStatus` and `addThermalStatusListener`. `NONE` is `Nominal`, `LIGHT` is `Fair`, `MODERATE` / `SEVERE` are `Serious`, and `CRITICAL` / `EMERGENCY` / `SHUTDOWN` are `Critical` |
+| Android before 10, Windows, Linux, Blazor WASM, plain .NET | Always `Unknown` (never throttled), and `Changed` never fires |
+
+`AddThermalMonitor()` registers a monitor on every platform, so code can depend on `IThermalMonitor` everywhere and treat `Unknown` as "carry on".
+
 ## Events
 
-`Changed` has no payload. Read `Access` / `ConnectionTypes` or `Status` / `Level` inside the handler. On most platforms the native listener only starts when the first handler subscribes and stops when the last one unsubscribes, so remember to unsubscribe, for example in `Dispose` or when a page is left. The properties always return a fresh reading, whether or not anything is subscribed.
+`Changed` has no payload. Read `Access` / `ConnectionTypes` / `IsMetered`, `Status` / `Level` or `State` inside the handler. On most platforms the native listener only starts when the first handler subscribes and stops when the last one unsubscribes, so remember to unsubscribe, for example in `Dispose` or when a page is left. The properties always return a fresh reading, whether or not anything is subscribed.
 
 ## Platform Backends
 

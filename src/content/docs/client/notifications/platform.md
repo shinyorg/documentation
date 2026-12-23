@@ -46,13 +46,18 @@ Use `OnGoing = true` for notifications that represent ongoing tasks like music p
 
 ## AndroidConfiguration
 
-Sets app-wide defaults for how a notification tap launches your app. Register it alongside the notification services; any `AndroidNotification` can still override both values for a single send.
+App-wide Android options: how a notification tap launches your app, group summaries and communication
+(MessagingStyle) notifications. Register it alongside the notification services; any `AndroidNotification` can still
+override the launch values for a single send.
 
 ```csharp
 #if ANDROID
-services.AddNotifications<MyNotificationDelegate>(new AndroidConfiguration(
-    ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop
-));
+services.AddNotifications<MyNotificationDelegate>(new AndroidConfiguration
+{
+    LaunchActivityFlags = ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop,
+    GroupSummaryTextFormat = "{0} new messages",
+    MessagingUserDisplayName = "Me"
+});
 #endif
 ```
 
@@ -60,6 +65,11 @@ services.AddNotifications<MyNotificationDelegate>(new AndroidConfiguration(
 |----------|------|---------|-------------|
 | `LaunchActivityFlags` | `ActivityFlags` | `NewTask \| ClearTask` | Intent flags applied to the activity launched on tap |
 | `LaunchActivityType` | `Type?` | `null` | Activity to launch on tap; `null` uses the package's launcher activity |
+| `AutoGroupSummary` | `bool` | `true` | Post, update and remove a summary notification for each `Thread` with two or more notifications on screen ([Grouping](/client/notifications/sending/#grouping-and-android-group-summaries)) |
+| `GroupSummaryTextFormat` | `string` | `"{0} new notifications"` | The summary's title; `{0}` is the number of notifications. Set it from your resources to localize it |
+| `GroupSummaryMaxLines` | `int` | `5` | How many notifications the summary lists, newest first |
+| `MessagingUserDisplayName` | `string` | `"You"` | The name a [communication notification](/client/notifications/sending/#communication-notifications) gives the user's own replies |
+| `AppendRepliesToConversation` | `bool` | `true` | A text reply to a communication notification joins its conversation instead of removing the notification |
 
 ### Tapping opens a new copy of the app
 
@@ -79,9 +89,10 @@ public class MainActivity : MauiAppCompatActivity { }
 and register these flags:
 
 ```csharp
-services.AddNotifications<MyNotificationDelegate>(new AndroidConfiguration(
-    ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop
-));
+services.AddNotifications<MyNotificationDelegate>(new AndroidConfiguration
+{
+    LaunchActivityFlags = ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop
+});
 ```
 
 The tap now brings the existing task forward and the payload arrives through `OnNewIntent`, which `UseShiny()` already forwards to Shiny's notification processor - so `INotificationDelegate.OnEntry` fires exactly as before.

@@ -163,3 +163,36 @@ On Blazor WASM, transfers are executed by a Service Worker via `fetch()`. `Pause
 await monitor.Pause(item.Identifier);
 await monitor.Resume(item.Identifier);
 ```
+
+
+## User-Initiated Transfers
+
+When the user starts a transfer and waits for it - an upload from a share button, a large download they asked for - set `UserInitiated`:
+
+```csharp
+var request = new HttpTransferRequest(
+    "upload-" + Guid.NewGuid(),
+    "https://api.example.com/videos",
+    TransferType.UploadMultipart,
+    videoPath
+)
+{
+    UserInitiated = true
+};
+
+await transferManager.Queue(request);
+```
+
+| Platform | What changes |
+|----------|--------------|
+| iOS 26+ | The background `NSURLSession` transfer runs as before, wrapped in a `BGContinuedProcessingTask`. The system shows its own progress UI, fed from the transfer's progress, and keeps your app running until the transfer ends. |
+| Android 14+ | A user-initiated data transfer job moves the bytes with its own progress notification, instead of the shared foreground service. |
+| Everything else | A regular transfer. |
+
+It is built on [Shiny.Jobs user-initiated jobs](/client/jobs/create/#user-initiated-jobs), which `Shiny.Net.Http` references, so the setup is the same: on iOS add `com.shiny.userjob.*` to `BGTaskSchedulerPermittedIdentifiers` (one entry covers jobs and transfers), and on Android there is nothing to do.
+
+- **Queue it from the foreground.** iOS and Android only accept the request from a visible app. Queued from the background, or refused by the OS, the transfer simply runs the regular way - `Queue` doesn't throw for it.
+- The title and subtitle use the same wording as [transfer progress](/client/httptransfers/progress/) (file name, direction, percent, bytes, speed, time left), and a registered `ITransferProgressDelegate` can localize them.
+- While the OS shows a user-initiated transfer, `AddTransferProgress()` leaves it off the Live Activity and the foreground-service notification. Those stay the right choice for batches and background sync; `UserInitiated` is for the one transfer the user is watching.
+- A failed transfer fails the system task too, and `IHttpTransferDelegate.OnError` runs as usual. When the user stops the task from the system UI (the stop button on iOS 26+, Task Manager on Android 14+), the transfer is **cancelled**, just as if you had called `Cancel`. iOS doesn't say whether the user or the system ended a continued task, so a rare iOS resource reclaim cancels it too. Any other stop (background time running out on older iOS, Android's quota or constraints) leaves the transfer running: on iOS the background session carries on, and on Android it goes back to the foreground service - or waits for the next app start when Android won't start one from the background.
+- The flag is saved with the transfer, but a transfer picked up again after the app restarts runs the regular way.

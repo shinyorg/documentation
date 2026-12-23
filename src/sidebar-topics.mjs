@@ -348,6 +348,7 @@ export const sidebarTopics = [
         items:[
           { label: 'GPS', link: 'client/locations/gps', dateCreated: '2023-07-06', dateUpdated: '2026-11-25' },
           { label: 'Platform GPS Requests', link: 'client/locations/platform-requests', dateCreated: '2026-03-28', dateUpdated: '2026-03-28' },
+          { label: 'Location Push', link: 'client/locations/location-push', dateCreated: '2026-12-23', dateUpdated: '2026-12-23' },
           { label: 'AI Tools', link: 'client/locations/ai-tools', dateCreated: '2026-07-06', dateUpdated: '2026-09-17' },
           { label: 'Architecture', link: 'client/locations/architecture', dateCreated: '2026-06-09', dateUpdated: '2026-06-09' },
           { label: 'Try It In Blazor', link: 'client/locations/try-blazor', dateCreated: '2026-11-18', platform: 'blazor' },
@@ -1935,6 +1936,7 @@ export const sidebarTopics = [
           { label: 'WNS', link: 'extensions-push/wns', dateCreated: '2026-10-23', dateUpdated: '2026-10-23' },
           { label: 'Web Push', link: 'extensions-push/webpush', dateCreated: '2026-10-23', dateUpdated: '2026-10-23' },
           { label: 'Live Activities', link: 'extensions-push/live-activities', dateCreated: '2026-07-31', dateUpdated: '2026-07-31' },
+          { label: 'Location Queries', link: 'extensions-push/location-queries', dateCreated: '2026-12-23', dateUpdated: '2026-12-23' },
           { label: 'Persistence', link: 'extensions-push/persistence', dateCreated: '2026-06-20', dateUpdated: '2026-06-20' },
           { label: 'Metrics', link: 'extensions-push/metrics', dateCreated: '2026-06-20', dateUpdated: '2026-06-20' },
           { label: 'Release Notes', link: 'extensions-push/release-notes', dateCreated: '2026-06-20', dateUpdated: '2026-06-20' }

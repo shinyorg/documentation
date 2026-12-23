@@ -1,6 +1,6 @@
 ---
 title: Push Images
-description: Show an image with a push notification - an iOS Notification Service Extension built by dotnet build with no Xcode project, and Android big picture notifications
+description: Show an image with a push notification - an iOS Notification Service Extension built by dotnet build with no Xcode project, Android big picture notifications - and communication (chat) pushes with the sender's avatar
 ---
 import { Steps } from '@astrojs/starlight/components';
 
@@ -210,8 +210,100 @@ public class MyPushDelegate : PushDelegate
 |---|---|
 | `ImageUri` | Firebase's notification image, otherwise the first `FirebaseConfig.ImageKeys` data value that is an http(s) URL (the same default keys as iOS) |
 | `LoadImageAsync()` | Downloads the image as a `Bitmap` scaled to at most 1440 px on its longest side, or returns `null` |
-| `CreateBuilderAsync()` | `CreateBuilder()` plus the image as a `BigPictureStyle` and large icon |
+| `CreateBuilderAsync()` | `CreateBuilder()` plus the image as a `BigPictureStyle` and large icon - or, for a [communication push](#communication-pushes), a `MessagingStyle` conversation |
 | `SendDefaultAsync(id)` | `CreateBuilderAsync()`, then posts it |
 
 A download that fails returns no image, never an exception, so the notification still goes out. Firebase gives a
 message about 10 seconds, so the download times out after 8.
+
+## Communication pushes
+
+A chat app's push can come **from a person**. Add the sender to the payload as flat, top-level keys (custom keys next to
+`aps` for APNs, `data` keys for FCM):
+
+| Key | Required | Description |
+|---|---|---|
+| `shiny.sender.id` | yes | The sender's stable id |
+| `shiny.sender.name` | yes | The sender's display name |
+| `shiny.sender.image` | | The sender's avatar, an http(s) URL |
+| `shiny.sender.handle` | | An email address (contains `@`) or phone number the system can match to a contact |
+| `shiny.conversation.id` | | The conversation's id - defaults to the sender's id (a one-to-one conversation) |
+| `shiny.conversation.title` | | A group conversation's name; setting it shows the push as a group conversation |
+
+The keys are constants on `PushConversation` (`PushConversation.SenderIdKey`, ...), and `PushNotification.Conversation`
+parses them on every platform. It is `null` unless both required keys are set.
+
+### iOS
+
+With the service extension built, the stock extension turns such a push into a **communication notification**. It
+downloads the avatar, donates an incoming `INSendMessageIntent` and updates the content from it, so iOS shows the
+sender's avatar and Focus can let the push through for people the user allows. An image under the image keys is still
+attached. Turn it on with:
+
+```xml
+<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <ShinyPushServiceExtension>true</ShinyPushServiceExtension>
+    <ShinyPushCommunication>true</ShinyPushCommunication>
+</PropertyGroup>
+```
+
+`ShinyPushCommunication` adds the `com.apple.developer.usernotifications.communication` entitlement to the app, so its
+App ID and provisioning profile need the **Communication Notifications** capability. It also adds `INSendMessageIntent`
+to the extension's `NSUserActivityTypes`. The app's own `Info.plist` needs it as well, and the build warns when it is
+missing:
+
+```xml
+<key>NSUserActivityTypes</key>
+<array>
+    <string>INSendMessageIntent</string>
+</array>
+```
+
+Set `ShinyPushCommunicationEntitlement` to `false` if the entitlement is already in your own `Entitlements.plist`.
+Without the entitlement iOS refuses the update, and the push is shown as an ordinary notification.
+
+```json
+{
+    "aps": {
+        "alert": { "title": "Ada Lovelace", "body": "Lunch at noon?" },
+        "mutable-content": 1
+    },
+    "shiny.sender.id": "user-42",
+    "shiny.sender.name": "Ada Lovelace",
+    "shiny.sender.image": "https://cdn.example.com/users/42.png",
+    "shiny.conversation.id": "team-chat",
+    "shiny.conversation.title": "Team"
+}
+```
+
+The avatar download is limited to 1 MB and shares the extension's time budget with the image. If it fails, the
+notification is still a communication notification, without the avatar.
+
+### Android
+
+`CreateBuilderAsync()` and `SendDefaultAsync(id)` show a communication push as a `MessagingStyle` conversation instead
+of a big picture. The message comes from the sender's `Person`, with the downloaded avatar, and Shiny publishes a
+long-lived conversation shortcut so Android lists the notification in the **Conversations** section.
+
+To apply it to a builder of your own, for example for a data message you display yourself, call
+`TryApplyConversationAsync`:
+
+```csharp
+#if ANDROID
+if (push is AndroidPushNotification android && push.Conversation != null)
+{
+    var builder = android.CreateBuilder();
+    // set the small icon, content intent etc. for a data message here
+    await android.TryApplyConversationAsync(builder, message: push.Data["body"], userDisplayName: "Me");
+    android.Notify(1001, builder);
+}
+#endif
+```
+
+It returns `false` and leaves the builder alone when the push has no conversation or no message text. The text
+defaults to the notification body.
+
+Firebase displays a background *notification message* itself, so that one can't be styled. Send a data message and show
+it from your delegate to get the conversation look while the app is in the background.
+
+For communication notifications sent locally, see [Sending Notifications](/client/notifications/sending/#communication-notifications).

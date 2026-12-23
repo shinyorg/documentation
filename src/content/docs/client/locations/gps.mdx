@@ -41,6 +41,8 @@ without any GPS delegate.
 | Foreground GPS | Full | Full | Full | Full | Full (GeoClue2) | Full |
 | Background GPS | Full | Full (foreground service) | Full (the app isn't suspended) | Not Supported | Full (the process isn't suspended) | Not Supported |
 | Geofencing | Full | Full | Not Supported | Full | Not Supported | Not Supported |
+| Batched delivery (`MaxBatchDelay`) | Ignored | Full | Ignored | Ignored | Ignored | Ignored |
+| Visits | Full (CoreLocation) | Full (Shiny dwell detection) | Full (CoreLocation) | Not Supported | Not Supported | Not Supported |
 
 :::caution
 Windows only supports foreground GPS. Background location tracking is not available on Windows.
@@ -274,6 +276,44 @@ if (access == AccessState.Available)
     await gpsManager.StartListener(request);
 ```
 
+## Batched Delivery (Android)
+
+For low-power trip logging, let the OS hold readings back and hand them over in batches so the device can sleep
+between deliveries. `MaxBatchDelay` is an init property on `GpsRequest` (and the platform request types):
+
+```csharp
+var request = GpsRequest.Background with { MaxBatchDelay = TimeSpan.FromMinutes(10) };
+```
+
+or, to pick the Android interval and priority too:
+
+```csharp
+#if ANDROID
+var request = new AndroidGpsRequest(
+    BackgroundMode: GpsBackgroundMode.Standard,
+    GpsPriority: GpsPriority.Balanced,
+    IntervalMillis: 30_000
+)
+{
+    MaxBatchDelay = TimeSpan.FromMinutes(10)
+};
+#endif
+```
+
+Every reading in a batch still reaches `IGpsDelegate.OnReading` (and `GpsReadingReceived`) **one at a time, oldest
+first** - the next one only after your delegate's task completes - just later than it was taken. Use
+`GpsReading.Timestamp`, not the time it arrived.
+
+- **Android with Google Play services:** the fused provider's `setMaxUpdateDelayMillis`.
+- **Android without Google Play services:** the platform `LocationManager`, on Android 12 (API 31) and later.
+- Batching only kicks in when the delay is at least twice the interval, and devices without batching hardware simply
+  deliver readings as usual.
+
+:::caution[Android only]
+Apple removed its deferred-updates API, and Windows, Linux (GeoClue2) and the browser have none, so `MaxBatchDelay` is
+**ignored** on every other platform - readings arrive as they always do. Shiny doesn't fake batching by buffering.
+:::
+
 ## Stationary Detection
 
 All GPS providers automatically detect when the user is stationary and set `GpsReading.IsStationary` on each reading before it reaches your delegate or the `GpsReadingReceived` event.
@@ -367,6 +407,86 @@ public class MyGpsDelegate : GpsDelegate
     }
 }
 ```
+
+## Visits
+
+A visit is a stay at one place - home, work, a café - reported once on **arrival** and again on **departure**, in the
+background and after the OS has ended the app. There are no regions to define. Visits ship in `Shiny.Gps`.
+
+```csharp
+services.AddVisits<MyVisitDelegate>();
+```
+
+```csharp
+public class MyVisitDelegate : IVisitDelegate
+{
+    public Task OnVisit(LocationVisit visit)
+    {
+        if (visit.IsDeparture)
+        {
+            // visit.Arrival -> visit.Departure (Arrival can be null on iOS when it never saw the arrival)
+        }
+        else
+        {
+            // arrived at visit.Position (+/- visit.HorizontalAccuracy meters) at visit.Arrival
+        }
+        return Task.CompletedTask;
+    }
+}
+```
+
+```csharp
+IVisitManager visits; // injected
+var access = await visits.RequestAccess();
+if (access == AccessState.Available && !visits.IsStarted)
+    await visits.Start();
+
+await visits.Stop();
+```
+
+`IsStarted` is saved, and monitoring resumes on its own after the app is restarted, relaunched or (on Android) the device
+reboots or the app is updated, until you call `Stop()`. `Start()` does nothing if monitoring is already running.
+
+### iOS, Mac Catalyst and macOS
+
+Visits use CoreLocation's `startMonitoringVisits`, Apple's most power-efficient location service. It needs **always**
+location access (`NSLocationAlwaysAndWhenInUseUsageDescription` in `Info.plist`; `Start()` throws
+`InvalidOperationException` without it) and no background mode. iOS relaunches a terminated app in the background to
+deliver a visit. The OS decides what counts as a visit and often reports it minutes late.
+
+### Android
+
+Android has no visit API, so Shiny detects visits itself. It requests a balanced-power (Wi-Fi and cell), batched
+location stream delivered through a PendingIntent, so it keeps working after the process is killed, and feeds it to a
+dwell detector:
+
+- **Arrival** - readings stay within `DwellRadiusMeters` of the place for `DwellTime`. Reported with the time of the
+  first reading there.
+- **Departure** - a reading is outside the radius by more than its own accuracy (a fix that might still be inside is
+  ignored, so one noisy reading doesn't split a visit). Reported with the time of the last reading inside.
+
+`RequestAccess()` asks for fine location and then background location, and returns `Restricted` when only approximate
+or foreground location was granted. Tune the detector with `VisitOptions` (ignored on Apple platforms):
+
+```csharp
+services.AddVisits<MyVisitDelegate>(new VisitOptions
+{
+    DwellRadiusMeters = 100,                  // default 100
+    DwellTime = TimeSpan.FromMinutes(5),      // default 5 minutes
+    MaxAccuracyMeters = 250,                  // less accurate readings are ignored
+    SampleInterval = TimeSpan.FromMinutes(1), // default 1 minute
+    MaxBatchDelay = TimeSpan.FromMinutes(5)   // default 5 minutes; TimeSpan.Zero turns batching off
+});
+```
+
+Because locations are batched, arrivals and departures can reach your delegate up to `MaxBatchDelay` after they
+happened, with the times the readings were taken.
+
+### Other platforms
+
+Windows, Linux, Blazor and plain .NET register an `IVisitManager` whose `RequestAccess()` returns
+`AccessState.NotSupported` (and `Start()` throws `PlatformNotSupportedException`), so shared code can check before
+starting.
 
 ## AI Coding Assistant
 

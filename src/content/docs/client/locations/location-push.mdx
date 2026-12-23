@@ -1,0 +1,192 @@
+---
+title: Location Push
+description: Ask a device "where are you right now?" with a push and get its location back with no UI - native iOS location push and FCM on Android
+---
+import PlatformSupport from '/src/components/PlatformSupport.astro';
+import AiSkill from '/src/components/AiSkill.astro';
+import GitHubStars from '/src/components/GitHubStars.astro';
+import NugetDownloads from '/src/components/NugetDownloads.astro';
+import { Steps } from '@astrojs/starlight/components';
+
+## Getting Started
+
+| | |
+|---------|---------|
+| GitHub | <GitHubStars org="shinyorg" repo="shiny" /> |
+| Downloads | <NugetDownloads name="Shiny.Locations.Push" /> |
+
+<PlatformSupport os={["android", "ios"]} />
+
+Your server sends a push that asks a device for its location. The device takes one fix and POSTs it to the reply URL
+that came with the push - no notification, no UI, and the app doesn't have to be open. It's the building block for
+"find my device", family and friends location sharing where the *other* person asks, or "where is unit 12 right now?"
+in a fleet app. For continuous tracking use [GPS](/client/locations/gps) background listeners instead.
+
+| | iOS | Android |
+|---|---|---|
+| **Mechanism** | Native location push (`apns-push-type: location`) | High-priority FCM data message |
+| **Who answers** | A Swift `CLLocationPushServiceExtension` - no C# runs | The app, through Shiny.Push |
+| **App not running** | Yes, even after a reboot | Yes, unless force-stopped |
+| **Token** | A separate location push token | The FCM token |
+| **Permission** | Always location | Fine/coarse + background location |
+| **Refuse a query in code** | No | Yes (`OnQuery`) |
+| `LocationPushRegistration.Capabilities` | `Native` | `PushEmulated` |
+
+:::caution[Apple entitlement required]
+iOS location push needs the **`com.apple.developer.location.push`** entitlement. Apple grants it only on request, for
+approved use cases (for example a user who shares their location with people who can then ask for it). Request it for
+your team **before** you build the feature: until your provisioning profile carries it, `Register()` fails and device
+builds that include it fail to sign. It also needs `aps-environment` (Push Notifications) and Always location access.
+:::
+
+:::note[Blazor WebAssembly]
+This is impossible in the browser: a service worker has no Geolocation API, so a Web Push wake-up can't get a
+location. `Register()` throws `PlatformNotSupportedException` there - and on Mac Catalyst, macOS, Windows and Linux,
+which are not supported yet.
+:::
+
+## Setup
+
+<Steps>
+
+1. Install the package. It references `Shiny.Gps` and `Shiny.Push`.
+
+   ```bash
+   dotnet add package Shiny.Locations.Push
+   ```
+
+2. Register it. If you call `AddGps` / `AddPush` yourself, call them first - `AddLocationPush` only adds them when
+   they are missing.
+
+   ```csharp
+   builder.Services.AddLocationPush<MyLocationPushDelegate>(new LocationPushConfig
+   {
+       DesiredAccuracy = LocationQueryAccuracy.HundredMeters, // Best (default), NearestTenMeters, HundredMeters, Kilometer
+       Timeout = TimeSpan.FromSeconds(10),                    // answered "timeout" after this
+       DefaultReplyUri = null                                 // normally every push carries its own reply URL
+   });
+   ```
+
+3. **iOS** - turn on the extension in the app's project file. The build compiles it with `swiftc` into
+   `PlugIns/ShinyLocationPush.appex` - no Xcode project - gives the app and the extension the app group, adds
+   `com.apple.developer.location.push` to the app, and signs the extension on device builds.
+
+   ```xml
+   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+       <ShinyLocationPushExtension>true</ShinyLocationPushExtension>
+       <ShinyLocationPushAppGroup>group.com.mycompany.myapp</ShinyLocationPushAppGroup>
+   </PropertyGroup>
+   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+       <CustomEntitlements Include="aps-environment" Type="string" Value="development" />
+   </ItemGroup>
+   ```
+
+   Info.plist needs both `NSLocationWhenInUseUsageDescription` and `NSLocationAlwaysAndWhenInUseUsageDescription` -
+   the build warns without them, and without Always every query is answered `denied`. Device builds need a second
+   provisioning profile, for `$(ApplicationId).LocationPush`, with App Groups.
+
+4. **Android** - Shiny.Push must be set up with Firebase ([Push setup](/client/push/setup)). Declare
+   `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` and `ACCESS_BACKGROUND_LOCATION` in the manifest.
+
+5. Ask for access, register, and send the registration to your server.
+
+   ```csharp
+   var access = await locationPush.RequestAccess();   // Always (iOS) / background location (Android)
+   var reg = await locationPush.Register();           // Token, Platform, Capabilities
+   await myApi.SaveLocationPushToken(reg.Token, reg.Platform, reg.Capabilities);
+   ```
+
+</Steps>
+
+| MSBuild property | Default | |
+|---|---|---|
+| `ShinyLocationPushExtension` | `false` | Build the extension (iOS app projects; macOS build hosts only - elsewhere the build warns) |
+| `ShinyLocationPushAppGroup` | required | App group for the extension's configuration and its answered-query log |
+| `ShinyLocationPushExtensionBundleId` | `$(ApplicationId).LocationPush` | Extension bundle id |
+| `ShinyLocationPushExtensionCodesignProvision` | best match | Extension provisioning profile |
+| `ShinyLocationPushExtensionCodesignEntitlements` | generated | Your own extension entitlements (must list the app group) |
+| `ShinyLocationPushAddAppEntitlements` | `true` | `false` if the app group and location push entitlement are already in Entitlements.plist |
+| `ShinyLocationPushExtensionMinimumOSVersion` | `SupportedOSPlatformVersion` (min 15.0) | Extension deployment target |
+| `ShinyLocationPushExtensionPrincipalClass` | `ShinyLocationPushService` | For your own Swift |
+| `ShinyLocationPushExtensionSource` (item) | | Your own Swift in place of `ShinyLocationPushService.swift` |
+
+## The Delegate
+
+```csharp
+public class MyLocationPushDelegate(MyApi api) : LocationPushDelegate
+{
+    // first registration and every token rotation
+    public override Task OnTokenChanged(LocationPushRegistration reg)
+        => api.SaveLocationPushToken(reg.Token, reg.Platform, reg.Capabilities);
+
+    // Android only: return false to refuse - the server gets "denied"
+    public override Task<bool> OnQuery(LocationQuery query)
+        => Task.FromResult(!this.SharingPaused);
+
+    // Android: right after the reply. iOS: the next time the app runs
+    public override Task OnReplied(LocationQueryRecord record) => Task.CompletedTask;
+}
+```
+
+On iOS no C# runs when a query arrives, so `OnQuery` is never called there. The extension appends every answer to a
+log in the app group; `GetRecentQueries()` (newest first) and `OnReplied` collect it when the app launches or comes
+to the foreground.
+
+## The Contract
+
+The same contract on both platforms, so the server never needs to know which one answers. The server half is
+[`Shiny.Extensions.Push`](/extensions-push/) (`ILocationQueryService` sends the push with a one-time signed reply URL,
+`MapLocationQueryReplies` receives the answer).
+
+**The push**
+
+- iOS: `apns-push-type: location`, topic `{bundleId}.location-query`, priority 10, sent to the location push token.
+  Body: `{"aps":{}, "shinyLocationQueryId":"…", "shinyLocationQueryReplyUri":"…"}`.
+- Android: a high-priority FCM data message with `shinyLocationQueryId` and `shinyLocationQueryReplyUri`, sent to the
+  FCM token. `shinyLocationQueryId` is what marks it as a location query.
+- Any other top-level string values become `LocationQuery.Data`.
+
+**The reply** - `POST {replyUri}` with `Content-Type: application/json`. Every key is always present; the numbers and
+`timestamp` are `null` unless the outcome is `ok`.
+
+```json
+{
+  "queryId": "q-123",
+  "outcome": "ok",
+  "latitude": 43.6532,
+  "longitude": -79.3832,
+  "horizontalAccuracy": 4.5,
+  "altitude": 76.2,
+  "verticalAccuracy": 3,
+  "speed": 1.25,
+  "course": 270.5,
+  "timestamp": "2026-12-23T10:15:30.123Z",
+  "platform": "ios"
+}
+```
+
+| Outcome | When |
+|---|---|
+| `ok` | A fix arrived within `Timeout` |
+| `denied` | No Always (iOS) / background (Android) permission, the app refused (`OnQuery`), or location push is unregistered |
+| `timeout` | No fix within `Timeout` (or iOS ended the extension first) |
+| `unavailable` | Location services are off or no fix was possible |
+
+The reply URL is opaque to the device - it is sent back exactly as received, so a one-time signed URL is all the
+authentication the device needs and nothing secret is stored on it. If your server authenticates with a header
+instead, set `LocationPushConfig.ReplyHeaders` or call `UpdateReplyHeaders`. On iOS those headers are stored in the
+app group container so the extension can read them - protected until first unlock, but not in the keychain - which is
+why signed URLs are the recommended path.
+
+## Caveats
+
+- **Android delivery isn't guaranteed.** FCM can deprioritize high-priority messages that never show a notification,
+  and a force-stopped app receives nothing. Shiny.Push also unregisters (and location push with it) when the user
+  turns notifications off, because it only registers FCM through `RequestAccess` (POST_NOTIFICATIONS on Android 13+).
+- **Android needs no foreground service.** FCM keeps the process alive while Shiny.Push's handler works (about 19
+  seconds), and background location permission lets the fused provider give a background app a current fix.
+- **Testing iOS needs a real device.** `simctl push` never starts app extensions, and location push needs the
+  entitlement. The parsing and reply code of the extension is plain Swift that the library's tests run on macOS.
+- The location push token is separate from the regular APNs token and can change - always handle `OnTokenChanged`.
+
+<AiSkill skillName="shiny-locations-push" />

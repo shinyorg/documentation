@@ -142,24 +142,59 @@ Payloads are capped at 4KB, and update frequency is budgeted by the system — h
 ## Broadcast channels (iOS 18+)
 
 For one-to-many activities — sports scores, transit arrivals — broadcast replaces "track N activity
-tokens and send N pushes" with a single push to a channel. Resolve `ApnsBroadcastClient` from DI (keyed
-by the same app key as `AddApns`, or unkeyed for the default registration):
+tokens and send N pushes" with a single push to a channel. Every `AddApns` overload registers
+`IApnsBroadcastService`, which signs with the same `.p8` key:
 
 ```csharp
 using Shiny.Extensions.Push.Apns;
 
-var created = await broadcast.CreateChannel(ApnsChannelStoragePolicy.Store);
-var channelId = created.ChannelId!;   // hand this to the app; it passes it to ActivityKit
+// once per game/route - store the id and hand it to the apps that should follow it
+var channelId = await broadcast.CreateChannel(ApnsChannelStoragePolicy.NoMessageStored);
 
-await broadcast.Broadcast(channelId, LiveActivityPush.Update(state));
+var result = await broadcast.Broadcast(channelId, new LiveActivityBroadcast
+{
+    ContentState = """{"title":"2-1","body":"3rd period","data":{}}""",   // raw ContentState JSON
+    StaleDate    = DateTimeOffset.UtcNow.AddMinutes(15),
+    AlertTitle   = "Goal!"                                              // optional: makes it alerting
+});
 
-var channels = await broadcast.GetAllChannels();
-await broadcast.DeleteChannel(channelId);
+if (!result.IsSuccess)
+    logger.LogWarning("Broadcast rejected: {Reason} (apns-unique-id {Id})", result.Reason, result.UniqueId);
+
+// end every subscribed activity
+await broadcast.Broadcast(channelId, new LiveActivityBroadcast
+{
+    Event         = LiveActivityBroadcastEvent.End,
+    DismissalDate = DateTimeOffset.UtcNow.AddMinutes(5)
+});
+
+IReadOnlyList<string> channels = await broadcast.ListChannels();
+ApnsChannelInfo? info = await broadcast.GetChannel(channelId);   // null once deleted
+await broadcast.DeleteChannel(channelId);                         // irreversible
 ```
 
-Channel management runs against Apple's separate management host; the broadcast itself goes to the
-ordinary APNs host. Channels are environment-specific — a sandbox channel id is meaningless in
-production.
+| | Endpoint |
+|---|---|
+| Create / read / delete | `POST` / `GET` / `DELETE` `/1/apps/{bundleId}/channels` on `api-manage-broadcast.push.apple.com:2196` (sandbox `api-manage-broadcast.sandbox.push.apple.com:2195`), channel id in `apns-channel-id` |
+| List | `GET /1/apps/{bundleId}/all-channels` on the same host |
+| Broadcast | `POST /4/broadcasts/apps/{bundleId}` on `api.push.apple.com` (sandbox `api.sandbox.push.apple.com`) with `apns-channel-id`, `apns-push-type: liveactivity` |
+
+- **Channels are per environment** — a sandbox channel id is meaningless in production. Every method takes an
+  optional `environment` and an `appId` (a keyed `AddApns("key", …)` app, or an app your
+  `IPushConfigurationProvider` knows).
+- **Storage policy is fixed at creation.** `NoMessageStored` drops a broadcast for devices that are offline;
+  `MostRecentMessageStored` keeps the latest until its `Expiration`. `Expiration` left null sends
+  `apns-expiration: 0`, which a `NoMessageStored` channel requires — a nonzero value is rejected there.
+- **Channels update and end, they never start** an activity — starting remotely is push-to-start.
+- **Errors:** channel management throws `ApnsChannelException` (with `StatusCode` and Apple's `Reason`);
+  `GetChannel` returns null and `DeleteChannel` false for a channel that doesn't exist. `Broadcast` never
+  throws for a rejection — check `ApnsBroadcastResult.Status` (`Success`, `RateLimited`, `Error`).
+- Enable **Broadcast** for the app id in the Apple Developer portal first.
+
+On the device, an app built with Shiny.Mobile.LiveActivities subscribes by starting the activity with
+`ChannelId = channelId` and `RequestPushToken = false` — see
+[broadcast channels](/client/liveactivities/push/#broadcast-channels-ios-18). Its `content-state` is the
+`LiveActivityContentSchema` JSON shape.
 
 ## The client side
 
