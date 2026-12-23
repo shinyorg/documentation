@@ -55,40 +55,33 @@ const announcementConfig = {
       href: '/universalhubs/release-notes/',
       cta: 'Release notes',
     },
-    {
-      id: 'maui-web',
-      title: '.NET MAUI on the Web',
-      description: 'Run your MAUI app in the browser on WebAssembly - real DOM elements, no Blazor. Try [the web sample](https://shinyorg.github.io/mauiplatforms/) and the [.NET MAUI Gallery](https://gallery.dotnetmaui.com/)',
-      href: '/mauiplatforms/web/',
-      cta: 'Get started',
-    },
-    {
-      id: 'maui-skia',
-      title: '.NET MAUI drawn by Skia',
-      description: 'One GPU surface per window and the same pixels on macOS, iOS, Android and the web. Try [the Skia gallery](https://shinyorg.github.io/mauiplatforms/skia/)',
-      href: '/mauiplatforms/skia/',
-      cta: 'Get started',
-    },
-    {
-      id: 'maui-impeller',
-      title: '.NET MAUI drawn by Impeller',
-      description: "Flutter's Impeller renderer on Metal, OpenGL ES and WebGL2 - macOS, iOS, Android and the web, with no SkiaSharp. Try [the Impeller gallery](https://shinyorg.github.io/mauiplatforms/impeller/)",
-      href: '/mauiplatforms/impeller/',
-      cta: 'Get started',
-    },
+    // {
+    //   id: 'maui-web',
+    //   title: '.NET MAUI on the Web',
+    //   description: 'Run your MAUI app in the browser on WebAssembly - real DOM elements, no Blazor. Try [the web sample](https://shinyorg.github.io/mauiplatforms/) and the [.NET MAUI Gallery](https://gallery.dotnetmaui.com/)',
+    //   href: '/mauiplatforms/web/',
+    //   cta: 'Get started',
+    // },
+    // {
+    //   id: 'maui-skia',
+    //   title: '.NET MAUI drawn by Skia',
+    //   description: 'One GPU surface per window and the same pixels on macOS, iOS, Android and the web. Try [the Skia gallery](https://shinyorg.github.io/mauiplatforms/skia/)',
+    //   href: '/mauiplatforms/skia/',
+    //   cta: 'Get started',
+    // },
+    // {
+    //   id: 'maui-impeller',
+    //   title: '.NET MAUI drawn by Impeller',
+    //   description: "Flutter's Impeller renderer on Metal, OpenGL ES and WebGL2 - macOS, iOS, Android and the web, with no SkiaSharp. Try [the Impeller gallery](https://shinyorg.github.io/mauiplatforms/impeller/)",
+    //   href: '/mauiplatforms/impeller/',
+    //   cta: 'Get started',
+    // },
     {
       id: 'orbit-beta',
       title: 'Shiny.Orbit: watch and car apps in C#',
       description: 'Elm-style MVU for watchOS, Wear OS, CarPlay and Android Auto from one codebase, plugged into .NET MAUI. Beta on NuGet',
       href: '/blog/2026/12/shiny-orbit/',
       cta: 'Read the post',
-    },
-    {
-      id: 'maui-tvos',
-      title: '.NET MAUI on Apple TV',
-      description: 'Native UIKit views driven by the Siri Remote and the tvOS focus engine',
-      href: '/mauiplatforms/tvos/',
-      cta: 'Get started',
     },
     {
       id: 'speech-v40',
@@ -103,20 +96,7 @@ const announcementConfig = {
       description: '[Schema versioning](/documentdb/schema-versioning/), [document expiration (TTL)](/documentdb/expiration/), [inheritance](/documentdb/inheritance/), [Include for related documents](/documentdb/querying/#loading-related-documents-with-include), [Increment, Push & Pull in ExecuteUpdate](/documentdb/querying/#increment-unset-and-array-operations) and [C# union type queries](/documentdb/querying/#c-union-types)',
       href: '/documentdb/release-notes/',
       cta: 'Release notes'
-    },
-    {
-      id: 'controls-30',
-      title: 'Controls 3.0',
-      description: 'MAUI & Blazor NET11 Support',
-      href: '/controls/release-notes/',
-    },
-    {
-      id: 'client-v70',
-      title: 'Shiny Client v7 on .NET 11',
-      description: 'Every Shiny client package now targets .NET 11 - MAUI 11, Blazor WebAssembly 11, + Bugfixes',
-      href: '/client/release-notes/#700---november-22-2026',
-      cta: 'Release notes',
-    }     
+    }
   ],
 };
 
