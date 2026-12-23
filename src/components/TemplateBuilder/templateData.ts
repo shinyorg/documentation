@@ -9,7 +9,7 @@ export const VERSIONS = {
     // Shiny — family-versioned (all *.Maui / *.Blazor / *.AspNet ship together)
     shinyMediator: '7.0.0',
     shinyShell: '8.0.1',
-    shinyControls: '3.1.11',
+    shinyControls: '3.2.0',
     // Shiny — client packages that share the core release train (the default Shiny version).
     // The client Microsoft.Extensions.AI tool packages (Contacts / Locations / Notification reminders)
     // ship on this same train, so they track this key too.
@@ -27,7 +27,7 @@ export const VERSIONS = {
     shinyMusic: '4.1.0',
     shinyHealth: '3.0.0',
     shinyDocumentDb: '15.2.0',
-    shinyHttpServer: '3.3.0',
+    shinyHttpServer: '4.0.0',
     shinyDataSync: '7.3.2',
     shinyJobs: '7.3.2',
     shinyObd: '2.0.0',
@@ -40,8 +40,8 @@ export const VERSIONS = {
     /** Shiny.Push.FirebaseMessaging is off the core train */
     shinyPushFirebase: '7.0.0',
     /** shinyorg/hubs - the core and every transport package share one version */
-    shinyUniversalHubs: '4.0.0',
-    shinyAppDeviceBridge: '4.2.0',
+    shinyUniversalHubs: '4.1.1',
+    shinyAppDeviceBridge: '4.2.1',
     shinyPermissions: '1.0.0-beta-0009',
     /** shinyorg/actors - Shiny.Actors and its add-ons ship together */
     shinyActors: '1.0.1',

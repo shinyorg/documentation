@@ -101,6 +101,27 @@ const announcementConfig = {
 };
 
 
+// starlight-blog warns about any MarkdownContent / ThemeSelect override, even one that
+// renders its components inside. Registering ours after it runs lets the blog fill the
+// slots first (no warning) and then replaces them with these wrappers, which render
+// `starlight-blog/components/*` themselves.
+const blogWrapperOverrides = {
+  name: 'shiny-blog-wrapper-overrides',
+  hooks: {
+    'config:setup'({ config, updateConfig }) {
+      updateConfig({
+        components: {
+          ...config.components,
+          // Inject giscus comments under page content (blog posts + opt-in via `comments: true` frontmatter).
+          MarkdownContent: './src/components/MarkdownContent.astro',
+          // Adds the ShinySoft header link beside starlight-blog's "Blog" link.
+          ThemeSelect: './src/components/ThemeSelect.astro',
+        },
+      });
+    },
+  },
+};
+
 export default defineConfig({
   site: 'https://www.shinylib.net',
   output: 'static',
@@ -404,7 +425,6 @@ export default defineConfig({
       '/maui/scheduler/release-notes': '/controls/scheduler/release-notes',
       '/maui/bottomsheet/': '/controls/floatingpanel/',
       '/controls/bottomsheet/': '/controls/floatingpanel/',
-      '/controls/sheetview/': '/controls/floatingpanel/',
       '/controls/sheetview/properties': '/controls/floatingpanel/properties',
       '/controls/sheetview/examples': '/controls/floatingpanel/examples',
       '/controls/sheetview/blazor': '/controls/floatingpanel/blazor',
@@ -547,10 +567,7 @@ export default defineConfig({
         SiteTitle: './src/components/SiteTitle.astro',
         // Override the default `Sidebar` component with a custom one.
         Sidebar: './src/components/Sidebar.astro',
-        // Inject giscus comments under page content (blog posts + opt-in via `comments: true` frontmatter).
-        MarkdownContent: './src/components/MarkdownContent.astro',
-        // Adds the ShinySoft header link beside starlight-blog's "Blog" link.
-        ThemeSelect: './src/components/ThemeSelect.astro',
+        // MarkdownContent and ThemeSelect are set by `blogWrapperOverrides` (after starlightBlog in `plugins`).
         // Renders nothing: the finder is the only search control on the site.
         // Pagefind stays enabled so the finder has an index to query.
         Search: './src/components/Search.astro',
@@ -569,6 +586,7 @@ export default defineConfig({
             }
           }
         }),
+        blogWrapperOverrides,
         starlightSidebarTopics(cleanTopicsForStarlight(sidebarTopics), sidebarTopicsOptions),
       ],
     }),
