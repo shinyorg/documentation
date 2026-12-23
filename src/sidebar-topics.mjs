@@ -215,6 +215,7 @@ export const sidebarTopics = [
       { label: 'AI Skills', link: 'foundation/ai-skills', dateCreated: '2026-04-22', dateUpdated: '2026-04-22' },
       { label: 'Apps & Samples Built with Shiny', link: 'foundation/apps', dateCreated: '2026-06-11', dateUpdated: '2026-06-11' },
       { label: 'NuGets', link: 'foundation/nugets', dateCreated: '2026-09-23', dateUpdated: '2026-09-23' },
+      { label: 'Videos & Talks', link: 'foundation/videos', dateCreated: '2026-12-23', dateUpdated: '2026-12-23' },
       { label: 'Help & Commercial Support', link: 'foundation/support', dateCreated: '2026-09-04', dateUpdated: '2026-10-25' },
       { label: 'Xamarin Plugins to MAUI', link: 'foundation/xamarin-migration', dateCreated: '2026-10-25', dateUpdated: '2026-10-25' },
     ],
