@@ -31,6 +31,7 @@ builder.Services.AddUniversalHubClient<IGameHub>("game", o => o
 | `Serializer<TTransport>(serializer)` | none | The serializer to prefer over one transport |
 | `Protocol(p => ...)` | | `HubProtocolOptions`: payload size, `RequestTimeout`. App-wide |
 | `AutomaticReconnect` | `true` | [Resume](#resume) after a dropped link instead of disconnecting |
+| `KeepConnected` | `false` | [Connect again](#connecting-again) when the connection is lost for good |
 
 Resolve whichever shape you prefer. They are the same connection:
 
@@ -180,7 +181,36 @@ client.StatusChanged += (_, e) => MainThread.BeginInvokeOnMainThread(() => this.
 - A [`HubFile`](/universalhubs/files/#files) goes on from where it was, and so does its call. `HubMedia` and streams close: call the
   method again once `Connected`.
 - A drop that outlasts the window ends in `Disconnected` with `ClientTimeout`.
+- A client the host disconnected while it was away is told so when it comes back: `ServerDisconnect`, or
+  `SignInExpired` when its sign-in ran out.
 - Turn it off with `o.AutomaticReconnect = false`. The host then lets the client go as soon as its link drops.
+- Over HTTP a host that goes silent (it lost power, or the network went without closing anything) is noticed by its
+  keep-alive: see [HTTP](/universalhubs/http/) `KeepAliveTimeout`.
+
+### Connecting Again
+
+A resume can't always happen: the host restarted and doesn't know the connection, the drop outlasted the window, or the
+host stopped. The client is then `Disconnected`. With `KeepConnected` it connects to the same host again by itself, as a
+new connection:
+
+```csharp
+services.AddUniversalHubClient<IScoreHub>("scores", o =>
+{
+    o.KeepConnected = true;
+    o.UseHttp();
+});
+
+// a new connection has no groups or state: set them up each time
+client.Connected += async (_, _) => await client.Hub.WatchBoards(boards);
+```
+
+- It waits a second before the first try and doubles that up to 30 seconds. Each try is a normal `Connect`, so
+  `Status` goes through `Connecting`, and `Connected` is raised when it works.
+- A host that refuses is tried again too: its hub may be stopped for now, or full.
+- It stops when the app calls `Disconnect` or `Connect`, or when the host turns its sign-in or pairing down.
+- Turning off the transport in use (`client.Disable<T>()`) doesn't end it: it goes on over the transports left.
+- It never follows a host that disconnected the client (`ServerDisconnect`) or a sign-in that expired (`SignInExpired`).
+- It only starts after a connection that was up. A first `Connect` that fails throws as always.
 
 ## Calls
 
