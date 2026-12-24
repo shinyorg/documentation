@@ -1,28 +1,233 @@
 ---
+/**
+ * Sidebar override.
+ *
+ * Library-scoped navigation: when the current page sits inside one of the topic's top-level groups
+ * (a library such as Universal Hubs, or a category such as Office), the sidebar shows only that
+ * group's pages, under a switcher that names the library and opens a list of its sibling libraries
+ * plus a link to the topic's catalog page. The banner/topics dropdown picks the category; this picks
+ * the library; the list below is just that library.
+ *
+ * Pages that are not inside a group (topic-level links such as NuGets or AI Skills) keep the full
+ * topic sidebar, with every group collapsed (see `collapseGroups` in src/sidebar-topics.mjs).
+ */
+import { Icon } from '@astrojs/starlight/components';
 import MobileMenuFooter from 'virtual:starlight/components/MobileMenuFooter';
 import SidebarPersister from '@astrojs/starlight/components/SidebarPersister.astro';
 import TopicsDropdown from 'starlight-sidebar-topics-dropdown/TopicsDropdown.astro';
 // Local fork of Starlight's SidebarSublist so an entry can carry a second "platform" pill
 // (MAUI / Blazor) alongside its normal badge.
 import SidebarSublist from './SidebarSublist.astro';
+import { sidebarTopics } from '../sidebar-topics.mjs';
 
 // Blog (and any other pages excluded from sidebar-topics) have no current
 // topic, which makes TopicsDropdown crash at `currentTopic.icon`. Only render
 // the dropdown when a current topic is available.
 const topics = Astro.locals.starlightSidebarTopics?.topics ?? [];
-const hasCurrentTopic = topics.some((topic) => topic.isCurrent);
+const currentTopic = topics.find((topic) => topic.isCurrent);
 
 const { sidebar } = Astro.locals.starlightRoute;
+
+const flatten = (entries: any[]): any[] =>
+	entries.flatMap((entry) => (entry.type === 'group' ? flatten(entry.entries) : entry));
+
+// starlight-blog puts a mobile-only "Blog" link (class sl-blog-mobile-link) at the top of every
+// sidebar. It stays at the top of whatever list is shown, but it is not a library.
+const isBlogLink = (entry: any) => String(entry.attrs?.class ?? '').includes('sl-blog-mobile-link');
+const blogLinks = sidebar.filter(isBlogLink);
+
+/** The top-level group holding the current page, if any. */
+const scope = sidebar.find(
+	(entry: any) => entry.type === 'group' && flatten(entry.entries).some((link: any) => link.isCurrent),
+);
+
+// The topic's catalog page: /libraries/<id>/ where one exists, otherwise the topic's own link.
+const catalogPages = Object.keys(import.meta.glob('/src/content/docs/libraries/*.mdx')).map(
+	(path) => path.split('/').pop()!.replace(/\.mdx$/, ''),
+);
+const topicConfig = sidebarTopics.find((topic: any) => topic.label === currentTopic?.label);
+const catalogHref =
+	topicConfig?.id && catalogPages.includes(topicConfig.id) ? `/libraries/${topicConfig.id}/` : currentTopic?.link;
+
+/** Every top-level entry of the topic, as a switcher row: a group links to its first page. */
+const categoryOf = new Map(
+	(topicConfig?.items ?? []).map((item: any) => [item.label, item.navCategory as string | undefined]),
+);
+const siblings = sidebar
+	.map((entry: any) => ({
+		label: entry.label,
+		href: entry.type === 'group' ? flatten(entry.entries)[0]?.href : entry.href,
+		isCurrent: entry === scope,
+		category: categoryOf.get(entry.label),
+		isBlog: isBlogLink(entry),
+	}))
+	.filter((row: any) => row.href && !row.isBlog);
+
+/** Rows grouped under their `navCategory`, in the order each category first appears. */
+const sections = siblings.reduce((list: { heading?: string; rows: any[] }[], row: any) => {
+	const section = list.find((s) => s.heading === row.category);
+	if (section) section.rows.push(row);
+	else list.push({ heading: row.category, rows: [row] });
+	return list;
+}, []);
+
+/**
+ * Outside any one group, a topic whose items carry `navCategory` shows them inside a collapsed group
+ * per category (built here for display only), so UI Controls opens as ten headings, not fifty rows.
+ */
+const unscopedSidebar = sidebar
+	.reduce((list: any[], entry: any) => {
+		const heading = categoryOf.get(entry.label);
+		const group = heading && list.find((e) => e.type === 'group' && e.label === heading && e.synthetic);
+		if (!heading) list.push(entry);
+		else if (group) group.entries.push(entry);
+		else list.push({ type: 'group', label: heading, entries: [entry], collapsed: true, badge: undefined, synthetic: true });
+		return list;
+	}, [])
+	.map((entry: any) => (entry.synthetic && entry.entries.length === 1 && entry.entries[0].type === 'link' ? entry.entries[0] : entry));
+
 ---
 
 {/* Render the topics dropdown menu — only when a current topic exists. */}
-{hasCurrentTopic && <TopicsDropdown />}
+{currentTopic && <TopicsDropdown />}
+
+{
+	scope && (
+		<details class="lib-switch">
+			<summary>
+				<span class="lib-switch-name">{scope.label}</span>
+				<Icon name="down-caret" class="lib-switch-caret" size="1.25rem" />
+			</summary>
+			<div class="lib-switch-list">
+				{sections.map((section) => (
+					<>
+						{section.heading && <p class="lib-switch-heading">{section.heading}</p>}
+						<ul>
+							{section.rows.map((row: any) => (
+								<li>
+									<a href={row.href} aria-current={row.isCurrent ? 'true' : undefined}>
+										{row.label}
+									</a>
+								</li>
+							))}
+						</ul>
+					</>
+				))}
+			</div>
+			{catalogHref && (
+				<a class="lib-switch-all" href={catalogHref}>
+					Browse all {currentTopic?.label} <span aria-hidden="true">→</span>
+				</a>
+			)}
+		</details>
+	)
+}
 
 {/* Body of Starlight's own Sidebar, with our SidebarSublist swapped in. */}
 <SidebarPersister>
-	<SidebarSublist sublist={sidebar} />
+	<SidebarSublist sublist={scope ? [...blogLinks, ...scope.entries] : unscopedSidebar} />
 </SidebarPersister>
 
 <div class="md:sl-hidden">
 	<MobileMenuFooter />
 </div>
+
+<script>
+	// Opening the switcher scrolls its list to the current library.
+	document.querySelectorAll<HTMLDetailsElement>('.lib-switch').forEach((details) => {
+		details.addEventListener('toggle', () => {
+			const list = details.querySelector<HTMLElement>('.lib-switch-list');
+			const current = details.querySelector<HTMLElement>('.lib-switch-list [aria-current]');
+			if (details.open && list && current) list.scrollTop = current.offsetTop - list.offsetTop - list.clientHeight / 3;
+		});
+	});
+</script>
+
+<style>
+	.lib-switch {
+		margin-block-end: 1rem;
+		border: 1px solid var(--sl-color-hairline);
+		border-radius: 0.5rem;
+		background: var(--sl-color-bg-nav);
+	}
+
+	.lib-switch summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.5rem 0.75rem;
+		cursor: pointer;
+		list-style: none;
+	}
+
+	.lib-switch summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.lib-switch-name {
+		font-size: var(--sl-text-lg);
+		font-weight: 600;
+		color: var(--sl-color-white);
+		overflow-wrap: anywhere;
+	}
+
+	.lib-switch-caret {
+		flex-shrink: 0;
+		transition: transform 0.2s ease-in-out;
+	}
+
+	.lib-switch[open] .lib-switch-caret {
+		transform: rotate(180deg);
+	}
+
+	.lib-switch-list {
+		padding: 0.25rem 0;
+		max-height: 50vh;
+		overflow-y: auto;
+		border-top: 1px solid var(--sl-color-hairline);
+	}
+
+	.lib-switch ul {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.lib-switch-heading {
+		margin: 0.5rem 0 0.15rem;
+		padding: 0 0.75rem;
+		font-size: var(--sl-text-xs);
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--sl-color-gray-3);
+	}
+
+	.lib-switch li a {
+		display: block;
+		padding: 0.3rem 0.75rem;
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-gray-2);
+		text-decoration: none;
+	}
+
+	.lib-switch li a:hover {
+		color: var(--sl-color-white);
+		background: var(--sl-color-gray-6);
+	}
+
+	.lib-switch li a[aria-current] {
+		color: var(--sl-color-text-accent);
+		font-weight: 600;
+	}
+
+	.lib-switch-all {
+		display: block;
+		padding: 0.5rem 0.75rem;
+		border-top: 1px solid var(--sl-color-hairline);
+		font-size: var(--sl-text-sm);
+		color: var(--sl-color-text-accent);
+		text-decoration: none;
+	}
+</style>

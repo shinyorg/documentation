@@ -38,6 +38,15 @@
  * beside one inside a category group. Site pages (NuGets, Getting Help, AI Skills…), Theming, and
  * category groups (Office, Images…) never get the pill.
  *
+ * Every group starts collapsed in the sidebar (Starlight still opens the one holding the current
+ * page); set `collapsed: false` on a group to keep it open. Inside a top-level group (a library or a
+ * category such as Office) the sidebar shows only that group, under a switcher listing its siblings —
+ * see src/components/Sidebar.astro.
+ *
+ * `navCategory: '…'` on a topic's top-level item files it under that heading in the sidebar's library
+ * switcher (UI Controls uses it so the ~50 controls aren't one long list). It changes nothing else:
+ * the tree, homepage nav and header finder ignore it. Items without one fall under the topic itself.
+ *
  * A group (no `link`) takes its `dateCreated` from its landing page (first child) unless it sets its
  * own, and turns New when it or any descendant (including `showNew: false` ones) has a recent
  * `dateUpdated`.
@@ -973,9 +982,10 @@ export const sidebarTopics = [
       { label: 'Office Suite', link: 'controls/office-shell/', dateCreated: '2026-09-28', dateUpdated: '2026-09-28', note: 'Word, Excel & PowerPoint-style editors' },
     ],
     items:[
-      { label: 'Getting Started', link: 'controls/', dateCreated: '2026-04-15', dateUpdated: '2026-04-15' },
+      { label: 'Getting Started', navCategory: 'Start Here', link: 'controls/', dateCreated: '2026-04-15', dateUpdated: '2026-04-15' },
       {
         label: 'Theming',
+        navCategory: 'Start Here',
         items:[
           { label: 'Overview', link: 'controls/theming/', dateCreated: '2026-06-12', dateUpdated: '2026-06-12' },
           { label: 'Theme Packs', link: 'controls/theming/packs', dateCreated: '2026-08-13', dateUpdated: '2026-08-13' },
@@ -986,6 +996,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Barcodes & QR Codes',
+        navCategory: 'Media & Camera',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/barcodes/', dateCreated: '2026-06-05', dateUpdated: '2026-06-05' },
@@ -998,6 +1009,7 @@ export const sidebarTopics = [
       },
       {
         label: 'CameraView',
+        navCategory: 'Media & Camera',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/cameraview/', dateCreated: '2026-06-13', dateUpdated: '2026-06-13' },
@@ -1017,6 +1029,7 @@ export const sidebarTopics = [
       },
       {
         label: 'MediaElement',
+        navCategory: 'Media & Camera',
         jumpTo: true,
         dateUpdated: '2026-11-13',
         items:[
@@ -1033,6 +1046,7 @@ export const sidebarTopics = [
       },
       {
         label: 'AgentView',
+        navCategory: 'AI & Chat',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/agent-view/', showNew: true, dateCreated: '2026-11-12', dateUpdated: '2026-11-12' },
@@ -1041,6 +1055,7 @@ export const sidebarTopics = [
       },
       {
         label: 'A2UI Surface',
+        navCategory: 'AI & Chat',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/a2ui/', showNew: true, dateCreated: '2026-11-12', dateUpdated: '2026-11-12' },
@@ -1049,6 +1064,7 @@ export const sidebarTopics = [
       },
       {
         label: 'ChatView',
+        navCategory: 'AI & Chat',
         jumpTo: true,
         items:[
           { label: 'Overview', link: 'controls/chatview/', dateCreated: '2026-04-21', dateUpdated: '2026-04-21' },
@@ -1070,6 +1086,7 @@ export const sidebarTopics = [
       },
       {
         label: 'DataGrid',
+        navCategory: 'Data & Collections',
         jumpTo: true,
         items:[
           { label: 'Overview', link: 'controls/datagrid/', dateCreated: '2026-06-17', dateUpdated: '2026-06-17' },
@@ -1089,6 +1106,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Gantt',
+        navCategory: 'Data & Collections',
         jumpTo: true,
         dateUpdated: '2026-09-07',
         items:[
@@ -1099,6 +1117,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Kanban',
+        navCategory: 'Data & Collections',
         jumpTo: true,
         dateUpdated: '2026-09-16',
         items:[
@@ -1108,6 +1127,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Floor Plan',
+        navCategory: 'Documents & Diagrams',
         jumpTo: true,
         dateUpdated: '2026-09-07',
         items:[
@@ -1117,6 +1137,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Diagram',
+        navCategory: 'Documents & Diagrams',
         jumpTo: true,
         dateUpdated: '2026-09-07',
         items:[
@@ -1128,6 +1149,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Office',
+        navCategory: 'Documents & Diagrams',
         items:[
           { label: 'Spreadsheet', link: 'controls/spreadsheet/', dateCreated: '2026-08-24', dateUpdated: '2026-08-24', jumpTo: true },
           { label: 'Spreadsheet Formatting', link: 'controls/spreadsheet/formatting', dateCreated: '2026-09-28', dateUpdated: '2026-09-28' },
@@ -1163,6 +1185,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Expander & Accordion',
+        navCategory: 'Input & Actions',
         jumpTo: true,
         dateUpdated: '2026-08-26',
         items:[
@@ -1174,6 +1197,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Collections & Grids',
+        navCategory: 'Data & Collections',
         items:[
           { label: 'VirtualizedGrid', link: 'controls/virtualized-grid/', dateCreated: '2026-05-13', dateUpdated: '2026-05-13', jumpTo: true },
           { label: 'StaggeredGrid', link: 'controls/staggered-grid/', dateCreated: '2026-05-13', dateUpdated: '2026-05-13', jumpTo: true },
@@ -1186,6 +1210,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Desktop',
+        navCategory: 'Platform & Services',
         items:[
           { label: 'Tray Icon', link: 'controls/trayicon/', dateCreated: '2026-06-01', dateUpdated: '2026-10-17', jumpTo: true, platform: 'maui' },
           { label: 'Docking', link: 'controls/docking/', dateCreated: '2026-06-07', dateUpdated: '2026-06-07', jumpTo: true },
@@ -1195,6 +1220,7 @@ export const sidebarTopics = [
       },
       {
         label: 'ShinyButton',
+        navCategory: 'Input & Actions',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/button/', dateCreated: '2026-08-12', dateUpdated: '2026-08-12' },
@@ -1205,6 +1231,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Fab & FabMenu',
+        navCategory: 'Input & Actions',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/fab/', dateCreated: '2026-04-16', dateUpdated: '2026-04-16' },
@@ -1216,6 +1243,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Services',
+        navCategory: 'Platform & Services',
         items:[
           { label: 'Dialog Service', link: 'controls/dialogs/', dateCreated: '2026-06-17', dateUpdated: '2026-06-17', jumpTo: true },
           { label: 'Feedback Service', link: 'controls/feedback/', dateCreated: '2026-05-03', dateUpdated: '2026-05-03', jumpTo: true, platform: 'maui' },
@@ -1226,6 +1254,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Flyout',
+        navCategory: 'Navigation & Pages',
         jumpTo: true,
         platform: 'maui',
         dateUpdated: '2026-08-26',
@@ -1237,6 +1266,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Foldables',
+        navCategory: 'Platform & Services',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/foldables/', dateCreated: '2026-10-25', dateUpdated: '2026-10-25' },
@@ -1245,6 +1275,7 @@ export const sidebarTopics = [
       },
       {
         label: 'TabbedPage',
+        navCategory: 'Navigation & Pages',
         jumpTo: true,
         platform: 'maui',
         dateUpdated: '2026-10-25',
@@ -1258,6 +1289,7 @@ export const sidebarTopics = [
       },
       {
         label: 'NavigationPage',
+        navCategory: 'Navigation & Pages',
         jumpTo: true,
         platform: 'maui',
         dateUpdated: '2026-08-26',
@@ -1270,6 +1302,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Page Transitions',
+        navCategory: 'Navigation & Pages',
         jumpTo: true,
         dateUpdated: '2026-11-05',
         items:[
@@ -1279,6 +1312,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Floating Panels',
+        navCategory: 'Navigation & Pages',
         jumpTo: true,
         platform: 'maui',
         items:[
@@ -1299,6 +1333,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Quick Entry',
+        navCategory: 'Input & Actions',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/quick-entry/', dateCreated: '2026-08-23', dateUpdated: '2026-08-23' },
@@ -1307,6 +1342,7 @@ export const sidebarTopics = [
       },
       {
         label: 'File Drop',
+        navCategory: 'Input & Actions',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/file-drop/', dateCreated: '2026-08-28', dateUpdated: '2026-08-28' },
@@ -1315,6 +1351,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Keyboard Shortcuts',
+        navCategory: 'Input & Actions',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/keyboard-shortcuts/', dateCreated: '2026-10-02', dateUpdated: '2026-10-03' },
@@ -1323,6 +1360,7 @@ export const sidebarTopics = [
       },
       {
         label: 'FrostedGlassView',
+        navCategory: 'Layout & Motion',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/frostedglass/', dateCreated: '2026-07-31', dateUpdated: '2026-07-31' },
@@ -1331,6 +1369,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Images',
+        navCategory: 'Media & Camera',
         items:[
           {
             label: 'ShinyImage',
@@ -1368,6 +1407,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Input Controls',
+        navCategory: 'Input & Actions',
         items:[
           { label: 'AutoCompleteEntry', link: 'controls/autocomplete/', dateCreated: '2026-04-23', dateUpdated: '2026-04-23', jumpTo: true },
           { label: 'CountryPicker', link: 'controls/countrypicker/', dateCreated: '2026-04-23', dateUpdated: '2026-04-23', jumpTo: true },
@@ -1396,9 +1436,10 @@ export const sidebarTopics = [
           { label: 'Try It In Blazor', link: 'controls/try-blazor/input-controls', dateCreated: '2026-11-18', platform: 'blazor' },
         ]
       },
-      { label: 'ShinyFlexLayout', link: 'controls/flex-layout/', dateCreated: '2026-09-25', jumpTo: true, platform: 'maui', dateUpdated: '2026-09-25' },
+      { label: 'ShinyFlexLayout', navCategory: 'Layout & Motion', link: 'controls/flex-layout/', dateCreated: '2026-09-25', jumpTo: true, platform: 'maui', dateUpdated: '2026-09-25' },
       {
         label: 'YogaLayout',
+        navCategory: 'Layout & Motion',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/yoga-layout/', dateCreated: '2026-09-25', dateUpdated: '2026-09-25' },
@@ -1407,6 +1448,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Resizable',
+        navCategory: 'Layout & Motion',
         jumpTo: true,
         items: [
           { label: 'Overview', link: 'controls/resizable/', dateCreated: '2026-11-13', dateUpdated: '2026-11-13' },
@@ -1415,6 +1457,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Layout',
+        navCategory: 'Layout & Motion',
         platform: 'blazor',
         dateUpdated: '2026-08-13',
         items:[
@@ -1425,6 +1468,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Keyframe Animation',
+        navCategory: 'Layout & Motion',
         jumpTo: true,
         dateUpdated: '2026-11-18',
         items:[
@@ -1444,6 +1488,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Motion Icons',
+        navCategory: 'Layout & Motion',
         jumpTo: true,
         dateUpdated: '2026-08-12',
         items:[
@@ -1457,6 +1502,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Mermaid Diagrams',
+        navCategory: 'Documents & Diagrams',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/mermaid-diagrams/', dateCreated: '2026-03-31', dateUpdated: '2026-03-31' },
@@ -1468,6 +1514,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Scheduler',
+        navCategory: 'Data & Collections',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/scheduler/', dateCreated: '2026-03-31', dateUpdated: '2026-03-31' },
@@ -1482,6 +1529,7 @@ export const sidebarTopics = [
       },
       {
         label: 'TableView',
+        navCategory: 'Data & Collections',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/tableview/', dateCreated: '2026-02-18', dateUpdated: '2026-02-18' },
@@ -1495,6 +1543,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Toolbar & TabBar',
+        navCategory: 'Navigation & Pages',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/toolbar-tabbar/', dateCreated: '2026-06-11', dateUpdated: '2026-06-11' },
@@ -1506,6 +1555,7 @@ export const sidebarTopics = [
       },
       {
         label: 'TreeView',
+        navCategory: 'Data & Collections',
         jumpTo: true,
         items:[
           { label: 'Getting Started', link: 'controls/treeview/', dateCreated: '2026-05-25', dateUpdated: '2026-05-25' },
@@ -1515,6 +1565,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Wizard & StateView',
+        navCategory: 'Navigation & Pages',
         jumpTo: true,
         dateUpdated: '2026-08-13',
         items:[
@@ -1526,6 +1577,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Guidance',
+        navCategory: 'Navigation & Pages',
         dateUpdated: '2026-08-14',
         items:[
           { label: 'Walkthrough', link: 'controls/walkthrough/', dateCreated: '2026-08-14', dateUpdated: '2026-08-14', jumpTo: true },
@@ -1536,6 +1588,7 @@ export const sidebarTopics = [
       },
       {
         label: 'Other Controls',
+        navCategory: 'More Controls',
         items:[
           { label: 'ColorPicker', link: 'controls/colorpicker/', dateCreated: '2026-04-22', dateUpdated: '2026-04-22', jumpTo: true },
           { label: 'FontPicker', link: 'controls/fontpicker/', dateCreated: '2026-04-25', dateUpdated: '2026-04-25', jumpTo: true },
@@ -1579,6 +1632,7 @@ export const sidebarTopics = [
       },
       {
         label: 'tvOS Controls',
+        navCategory: 'Platform & Services',
         jumpTo: true,
         platform: 'maui',
         items:[
@@ -1592,8 +1646,8 @@ export const sidebarTopics = [
           { label: 'Top Shelf, Now Playing & Controllers', link: 'controls/tvos/system', dateCreated: '2026-12-10', dateUpdated: '2026-12-10' },
         ]
       },
-      { label: 'Blazor Playground', link: 'https://shinyorg.github.io/controls/', attrs: { target: '_blank' } },
-      { label: 'Release Notes', link: 'controls/release-notes', dateCreated: '2026-04-15', dateUpdated: '2026-04-15' },
+      { label: 'Blazor Playground', navCategory: 'Start Here', link: 'https://shinyorg.github.io/controls/', attrs: { target: '_blank' } },
+      { label: 'Release Notes', navCategory: 'Start Here', link: 'controls/release-notes', dateCreated: '2026-04-15', dateUpdated: '2026-04-15' },
     ]
   },
   {
@@ -1609,31 +1663,55 @@ export const sidebarTopics = [
           { label: 'Getting Started', link: 'documentdb/', dateCreated: '2026-03-23', dateUpdated: '2026-03-23' },
           { label: 'What It Does', link: 'documentdb/overview', dateCreated: '2026-09-13', dateUpdated: '2026-09-13' },
           { label: 'Why DocumentDb', link: 'documentdb/comparison', dateCreated: '2026-06-14', dateUpdated: '2026-06-14' },
-          { label: 'Migrating v12 → v13', link: 'documentdb/migrating-v12-v13', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
-          { label: 'AOT Setup', link: 'documentdb/aot', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
-          { label: 'CRUD Operations', link: 'documentdb/crud', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
-          { label: 'JSON Collections', link: 'documentdb/json-collections', dateCreated: '2026-07-27', dateUpdated: '2026-07-27' },
-          { label: 'Typed Context', link: 'documentdb/context', dateCreated: '2026-06-29', dateUpdated: '2026-06-29' },
-          { label: 'Bulk Export & Import', link: 'documentdb/backup', dateCreated: '2026-06-26', dateUpdated: '2026-06-26' },
-          { label: 'Querying', link: 'documentdb/querying', dateCreated: '2026-02-23', dateUpdated: '2026-11-26' },
-          { label: 'Projections & Streaming', link: 'documentdb/projections', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
-          { label: 'Aggregates', link: 'documentdb/aggregates', dateCreated: '2026-02-24', dateUpdated: '2026-02-24' },
-          { label: 'Indexes & Transactions', link: 'documentdb/indexes', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
-          { label: 'Change Monitoring', link: 'documentdb/change-monitoring', dateCreated: '2026-05-31', dateUpdated: '2026-05-31' },
-          { label: 'Write Interceptors', link: 'documentdb/interceptors', dateCreated: '2026-06-19', dateUpdated: '2026-06-19' },
-          { label: 'Query Filters', link: 'documentdb/query-filters', dateCreated: '2026-06-01', dateUpdated: '2026-06-01' },
-          { label: 'Multi-Tenancy', link: 'documentdb/multi-tenancy', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
-          { label: 'Soft Delete', link: 'documentdb/soft-delete', dateCreated: '2026-07-25', dateUpdated: '2026-07-25' },
-          { label: 'Expiration (TTL)', link: 'documentdb/expiration', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
-          { label: 'Schema Versioning', link: 'documentdb/schema-versioning', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
-          { label: 'Inheritance', link: 'documentdb/inheritance', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
-          { label: 'Document Metadata', link: 'documentdb/metadata', dateCreated: '2026-09-21', dateUpdated: '2026-09-21' },
-          { label: 'Transactional Outbox', link: 'documentdb/outbox', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
-          { label: 'Field-Level Encryption', link: 'documentdb/encryption', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
-          { label: 'Telemetry & Diagnostics', link: 'documentdb/diagnostics', dateCreated: '2026-06-12', dateUpdated: '2026-06-12' },
-          { label: 'AI Tools', link: 'documentdb/ai-tools', dateCreated: '2026-04-30', dateUpdated: '2026-04-30' },
-          { label: 'MCP Server', link: 'documentdb/mcp', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
-          { label: 'REST & Live Queries', link: 'documentdb/rest-endpoints', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
+          {
+            label: 'Basics',
+            items: [
+              { label: 'AOT Setup', link: 'documentdb/aot', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
+              { label: 'CRUD Operations', link: 'documentdb/crud', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
+              { label: 'JSON Collections', link: 'documentdb/json-collections', dateCreated: '2026-07-27', dateUpdated: '2026-07-27' },
+              { label: 'Typed Context', link: 'documentdb/context', dateCreated: '2026-06-29', dateUpdated: '2026-06-29' },
+              { label: 'Bulk Export & Import', link: 'documentdb/backup', dateCreated: '2026-06-26', dateUpdated: '2026-06-26' },
+            ],
+          },
+          {
+            label: 'Querying',
+            items: [
+              { label: 'Querying', link: 'documentdb/querying', dateCreated: '2026-02-23', dateUpdated: '2026-11-26' },
+              { label: 'Projections & Streaming', link: 'documentdb/projections', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
+              { label: 'Aggregates', link: 'documentdb/aggregates', dateCreated: '2026-02-24', dateUpdated: '2026-02-24' },
+              { label: 'Indexes & Transactions', link: 'documentdb/indexes', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
+              { label: 'Query Filters', link: 'documentdb/query-filters', dateCreated: '2026-06-01', dateUpdated: '2026-06-01' },
+            ],
+          },
+          {
+            label: 'Modelling Data',
+            items: [
+              { label: 'Inheritance', link: 'documentdb/inheritance', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
+              { label: 'Document Metadata', link: 'documentdb/metadata', dateCreated: '2026-09-21', dateUpdated: '2026-09-21' },
+              { label: 'Schema Versioning', link: 'documentdb/schema-versioning', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
+              { label: 'Soft Delete', link: 'documentdb/soft-delete', dateCreated: '2026-07-25', dateUpdated: '2026-07-25' },
+              { label: 'Expiration (TTL)', link: 'documentdb/expiration', dateCreated: '2026-11-26', dateUpdated: '2026-11-26' },
+              { label: 'Multi-Tenancy', link: 'documentdb/multi-tenancy', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
+            ],
+          },
+          {
+            label: 'Writes & Operations',
+            items: [
+              { label: 'Change Monitoring', link: 'documentdb/change-monitoring', dateCreated: '2026-05-31', dateUpdated: '2026-05-31' },
+              { label: 'Write Interceptors', link: 'documentdb/interceptors', dateCreated: '2026-06-19', dateUpdated: '2026-06-19' },
+              { label: 'Transactional Outbox', link: 'documentdb/outbox', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
+              { label: 'Field-Level Encryption', link: 'documentdb/encryption', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
+              { label: 'Telemetry & Diagnostics', link: 'documentdb/diagnostics', dateCreated: '2026-06-12', dateUpdated: '2026-06-12' },
+            ],
+          },
+          {
+            label: 'AI & APIs',
+            items: [
+              { label: 'AI Tools', link: 'documentdb/ai-tools', dateCreated: '2026-04-30', dateUpdated: '2026-04-30' },
+              { label: 'MCP Server', link: 'documentdb/mcp', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
+              { label: 'REST & Live Queries', link: 'documentdb/rest-endpoints', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
+            ],
+          },
           { label: 'Blazor Playground', link: 'https://docdbmyadmin.acrhome.ca/', attrs: { target: '_blank' } },
           {
             label: 'Spatial, Vector & Temporal',
@@ -1719,6 +1797,7 @@ export const sidebarTopics = [
               { label: 'Performance', link: 'documentdb/performance', dateCreated: '2026-05-29', dateUpdated: '2026-05-29' },
               { label: 'FAQ & Decision Trees', link: 'documentdb/faq', dateCreated: '2026-06-19', dateUpdated: '2026-06-19' },
               { label: 'Limitations', link: 'documentdb/limitations', dateCreated: '2026-05-29', dateUpdated: '2026-05-29' },
+              { label: 'Migrating v12 → v13', link: 'documentdb/migrating-v12-v13', dateCreated: '2026-08-04', dateUpdated: '2026-08-04' },
               { label: 'Release Notes', link: 'documentdb/release-notes', dateCreated: '2026-02-23', dateUpdated: '2026-02-23' },
             ]
           }
@@ -2120,7 +2199,16 @@ export function cleanTopicsForStarlight(topics) {
       return next;
     });
 
-  return JSON.parse(JSON.stringify(applyPlatformBadges(stripHomeNavOnly(applyDates(topics))), (key, value) => {
+  // Every group starts collapsed; Starlight still opens the one holding the current page. A group
+  // opts out with `collapsed: false`. Topics themselves are not groups, so only their items change.
+  const collapseGroups = (nodes) =>
+    nodes.map(node => (node.items
+      ? { ...node, collapsed: node.collapsed ?? true, items: collapseGroups(node.items) }
+      : node));
+  const collapseTopics = (list) =>
+    list.map(topic => (topic.items ? { ...topic, items: collapseGroups(topic.items) } : topic));
+
+  return JSON.parse(JSON.stringify(collapseTopics(applyPlatformBadges(stripHomeNavOnly(applyDates(topics)))), (key, value) => {
     if (key === 'jumpTo') return undefined;
     if (key === 'expandInHomenav') return undefined;
     if (key === 'flattenInHomenav') return undefined;
@@ -2131,6 +2219,7 @@ export function cleanTopicsForStarlight(topics) {
     if (key === 'dateCreated') return undefined;
     if (key === 'dateUpdated') return undefined;
     if (key === 'showNew') return undefined;
+    if (key === 'navCategory') return undefined;
     return value;
   }));
 }
