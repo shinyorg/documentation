@@ -26,7 +26,7 @@ export const VERSIONS = {
     shinyAiConversation: '4.1.0',
     shinyMusic: '4.1.0',
     shinyHealth: '3.0.0',
-    shinyDocumentDb: '15.2.0',
+    shinyDocumentDb: '15.3.0',
     shinyHttpServer: '4.0.0',
     shinyDataSync: '7.3.2',
     shinyJobs: '7.3.2',
@@ -35,12 +35,12 @@ export const VERSIONS = {
     shinyRecognition: '1.0.0-beta-0024',
     /** Shiny.AspNet.* server libraries (WebHosting, JsonPatch, Idempotency, ...) ship together. */
     shinyAspNet: '1.0.0',
-    shinyExtensionsPush: '3.0.0-beta-0008',
+    shinyExtensionsPush: '3.0.0-beta-0009',
     shinyFirestoreMobile: '5.0.0',
     /** Shiny.Push.FirebaseMessaging is off the core train */
     shinyPushFirebase: '7.0.0',
     /** shinyorg/hubs - the core and every transport package share one version */
-    shinyUniversalHubs: '4.1.1',
+    shinyUniversalHubs: '4.1.3',
     shinyAppDeviceBridge: '4.2.1',
     shinyPermissions: '1.0.0-beta-0009',
     /** shinyorg/actors - Shiny.Actors and its add-ons ship together */
@@ -49,7 +49,7 @@ export const VERSIONS = {
     shinyEfCore: '1.0.0-beta.3',
 
     // MAUI tooling
-    devflow: '0.1.0-preview.18.26618.3',
+    devflow: '0.1.0-preview.19.26623.4',
 
     // Microsoft + third-party
     /** The MicrosoftVersion MSBuild property - Microsoft.Extensions.* / ASP.NET Core, kept on the TFM's major */

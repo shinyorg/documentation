@@ -227,7 +227,7 @@ export const sidebarTopics = [
     icon: 'link',
     featuredInHomenav: [
       { label: 'Accessory Setup', link: 'client/accessorysetup/', dateCreated: '2026-11-07', dateUpdated: '2026-11-07', note: 'The system pairing sheet for your BLE accessory' },
-      { label: 'Universal Hubs 3', link: 'universalhubs/', note: 'Hubs over BLE, HTTP, Multipeer & Nearby' },
+      { label: 'Universal Hubs', link: 'universalhubs/', note: 'Hubs over BLE, HTTP, Multipeer & Nearby' },
       { label: 'Firmware Updates (MCUmgr)', link: 'client/ble/mcumgr', dateCreated: '2026-11-06', dateUpdated: '2026-11-06', note: 'MCUboot firmware upgrades over BLE' },
     ],
     items: [
