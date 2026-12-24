@@ -19,6 +19,7 @@ import TopicsDropdown from 'starlight-sidebar-topics-dropdown/TopicsDropdown.ast
 // (MAUI / Blazor) alongside its normal badge.
 import SidebarSublist from './SidebarSublist.astro';
 import { sidebarTopics } from '../sidebar-topics.mjs';
+import { categories } from '../data/libraryCatalog';
 
 // Blog (and any other pages excluded from sidebar-topics) have no current
 // topic, which makes TopicsDropdown crash at `currentTopic.icon`. Only render
@@ -86,6 +87,11 @@ const unscopedSidebar = sidebar
 	}, [])
 	.map((entry: any) => (entry.synthetic && entry.entries.length === 1 && entry.entries[0].type === 'link' ? entry.entries[0] : entry));
 
+/** The topic's hue from the library catalog, so the switcher matches the category's colour. */
+const accent = categories.find((c) => c.topicId === topicConfig?.id)?.accent ?? 'var(--shiny-violet)';
+const pageCount = scope ? flatten(scope.entries).filter((link: any) => !/^https?:/.test(link.href)).length : 0;
+const showFilter = siblings.length > 12;
+
 ---
 
 {/* Render the topics dropdown menu — only when a current topic exists. */}
@@ -93,39 +99,60 @@ const unscopedSidebar = sidebar
 
 {
 	scope && (
-		<details class="lib-switch">
+		<details class="lib-switch" style={`--lib-accent: ${accent}`}>
 			<summary>
-				<span class="lib-switch-name">{scope.label}</span>
-				<Icon name="down-caret" class="lib-switch-caret" size="1.25rem" />
+				<span class="lib-switch-dot" aria-hidden="true" />
+				<span class="lib-switch-text">
+					<span class="lib-switch-name">{scope.label}</span>
+					<span class="lib-switch-meta">
+						{pageCount} {pageCount === 1 ? 'page' : 'pages'} · switch library
+					</span>
+				</span>
+				<span class="lib-switch-caret" aria-hidden="true">
+					<Icon name="down-caret" size="1.1rem" />
+				</span>
 			</summary>
-			<div class="lib-switch-list">
-				{sections.map((section) => (
-					<>
-						{section.heading && <p class="lib-switch-heading">{section.heading}</p>}
-						<ul>
-							{section.rows.map((row: any) => (
-								<li>
-									<a href={row.href} aria-current={row.isCurrent ? 'true' : undefined}>
-										{row.label}
-									</a>
-								</li>
-							))}
-						</ul>
-					</>
-				))}
+			<div class="lib-switch-panel">
+				{showFilter && (
+					<div class="lib-switch-filter">
+						<Icon name="magnifier" size="0.95rem" />
+						<input type="search" placeholder={`Filter ${siblings.length} libraries…`} aria-label="Filter libraries" />
+					</div>
+				)}
+				<div class="lib-switch-list">
+					{sections.map((section) => (
+						<div class="lib-switch-section">
+							{section.heading && <p class="lib-switch-heading">{section.heading}</p>}
+							<ul>
+								{section.rows.map((row: any) => (
+									<li>
+										<a href={row.href} aria-current={row.isCurrent ? 'true' : undefined}>
+											<span>{row.label}</span>
+											{row.isCurrent && <Icon name="approve-check" size="0.95rem" />}
+										</a>
+									</li>
+								))}
+							</ul>
+						</div>
+					))}
+					<p class="lib-switch-empty" hidden>No matching libraries</p>
+				</div>
+				{catalogHref && (
+					<a class="lib-switch-all" href={catalogHref}>
+						<span>Browse all {currentTopic?.label}</span>
+						<Icon name="right-arrow" size="1rem" />
+					</a>
+				)}
 			</div>
-			{catalogHref && (
-				<a class="lib-switch-all" href={catalogHref}>
-					Browse all {currentTopic?.label} <span aria-hidden="true">→</span>
-				</a>
-			)}
 		</details>
 	)
 }
 
 {/* Body of Starlight's own Sidebar, with our SidebarSublist swapped in. */}
 <SidebarPersister>
-	<SidebarSublist sublist={scope ? [...blogLinks, ...scope.entries] : unscopedSidebar} />
+	<div class:list={['lib-pages', { 'is-scoped': scope }]}>
+		<SidebarSublist sublist={scope ? [...blogLinks, ...scope.entries] : unscopedSidebar} />
+	</div>
 </SidebarPersister>
 
 <div class="md:sl-hidden">
@@ -133,59 +160,220 @@ const unscopedSidebar = sidebar
 </div>
 
 <script>
-	// Opening the switcher scrolls its list to the current library.
 	document.querySelectorAll<HTMLDetailsElement>('.lib-switch').forEach((details) => {
+		const list = details.querySelector<HTMLElement>('.lib-switch-list');
+		const filter = details.querySelector<HTMLInputElement>('.lib-switch-filter input');
+		const empty = details.querySelector<HTMLElement>('.lib-switch-empty');
+
+		// Opening scrolls the list to the current library and focuses the filter (desktop only).
 		details.addEventListener('toggle', () => {
-			const list = details.querySelector<HTMLElement>('.lib-switch-list');
 			const current = details.querySelector<HTMLElement>('.lib-switch-list [aria-current]');
-			if (details.open && list && current) list.scrollTop = current.offsetTop - list.offsetTop - list.clientHeight / 3;
+			if (details.open && list && current) list.scrollTop = current.offsetTop - list.clientHeight / 3;
+			if (details.open && filter && matchMedia('(pointer: fine)').matches) filter.focus({ preventScroll: true });
+		});
+
+		// Typing filters rows; a section whose rows are all hidden hides its heading too.
+		filter?.addEventListener('input', () => {
+			const term = filter.value.trim().toLowerCase();
+			details.querySelectorAll<HTMLElement>('.lib-switch-section').forEach((section) => {
+				const rows = [...section.querySelectorAll<HTMLElement>('li')];
+				rows.forEach((row) => (row.hidden = !row.textContent!.toLowerCase().includes(term)));
+				section.hidden = rows.every((row) => row.hidden);
+			});
+			if (empty) empty.hidden = [...details.querySelectorAll('.lib-switch-section')].some((s) => !(s as HTMLElement).hidden);
+		});
+
+		// Enter on the filter opens the first match.
+		filter?.addEventListener('keydown', (event) => {
+			const first = [...details.querySelectorAll<HTMLAnchorElement>('.lib-switch-list li a')].find(
+				(a) => !a.closest<HTMLElement>('li')!.hidden,
+			);
+			if (event.key === 'Enter' && first) first.click();
+		});
+
+		// It floats over the page list, so close it on Escape or a click outside.
+		document.addEventListener('keydown', (event) => {
+			if (event.key === 'Escape' && details.open) {
+				details.open = false;
+				details.querySelector('summary')?.focus();
+			}
+		});
+		document.addEventListener('click', (event) => {
+			if (details.open && !details.contains(event.target as Node)) details.open = false;
 		});
 	});
 </script>
 
 <style>
 	.lib-switch {
+		position: relative;
 		margin-block-end: 1rem;
-		border: 1px solid var(--sl-color-hairline);
-		border-radius: 0.5rem;
-		background: var(--sl-color-bg-nav);
 	}
 
+	/* The button: the same surface, border and shadow as the category dropdown above it */
 	.lib-switch summary {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-		padding: 0.5rem 0.75rem;
-		cursor: pointer;
+		gap: 0.65rem;
+		padding: 0.55rem 0.6rem 0.55rem 0.75rem;
 		list-style: none;
+		cursor: pointer;
+		background: var(--shiny-surface);
+		border: 1px solid var(--shiny-hairline-strong);
+		border-radius: 0.75rem;
+		box-shadow: var(--shiny-shadow);
+		transition: border-color 0.2s ease, box-shadow 0.2s ease;
 	}
 
 	.lib-switch summary::-webkit-details-marker {
 		display: none;
 	}
 
+	.lib-switch summary:hover,
+	.lib-switch[open] summary {
+		border-color: color-mix(in srgb, var(--lib-accent) 60%, transparent);
+		box-shadow: var(--shiny-shadow-lift);
+	}
+
+	.lib-switch summary:focus-visible {
+		outline: 2px solid var(--lib-accent);
+		outline-offset: 2px;
+	}
+
+	.lib-switch-dot {
+		flex-shrink: 0;
+		width: 0.55rem;
+		height: 0.55rem;
+		border-radius: 999px;
+		background: var(--lib-accent);
+		box-shadow: 0 0 10px color-mix(in srgb, var(--lib-accent) 70%, transparent);
+	}
+
+	.lib-switch-text {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+		line-height: 1.25;
+	}
+
 	.lib-switch-name {
-		font-size: var(--sl-text-lg);
-		font-weight: 600;
-		color: var(--sl-color-white);
+		font-family: var(--shiny-font-display);
+		font-size: 1.02rem;
+		font-weight: 650;
+		letter-spacing: -0.01em;
+		color: var(--shiny-text-strong);
 		overflow-wrap: anywhere;
 	}
 
+	.lib-switch-meta {
+		font-size: 0.72rem;
+		color: var(--shiny-text-faint);
+	}
+
 	.lib-switch-caret {
+		display: grid;
+		place-items: center;
 		flex-shrink: 0;
-		transition: transform 0.2s ease-in-out;
+		width: 1.75rem;
+		height: 1.75rem;
+		border-radius: 0.5rem;
+		color: var(--shiny-text-muted);
+		background: var(--shiny-surface-2);
+		transition: transform 0.25s var(--shiny-ease), color 0.2s ease;
 	}
 
 	.lib-switch[open] .lib-switch-caret {
 		transform: rotate(180deg);
+		color: var(--shiny-text-strong);
+	}
+
+	/* The panel floats over the page list, like the category dropdown's menu */
+	.lib-switch-panel {
+		position: absolute;
+		inset-inline: 0;
+		top: calc(100% + 0.4rem);
+		z-index: 20;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		background: var(--shiny-surface-solid);
+		border: 1px solid var(--shiny-hairline-strong);
+		border-radius: 0.85rem;
+		box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.55);
+		animation: lib-switch-in 0.18s var(--shiny-ease);
+	}
+
+	@keyframes lib-switch-in {
+		from {
+			opacity: 0;
+			transform: translateY(-4px) scale(0.98);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.lib-switch-panel {
+			animation: none;
+		}
+	}
+
+	.lib-switch-filter {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		margin: 0.5rem 0.5rem 0.25rem;
+		padding: 0.35rem 0.6rem;
+		border: 1px solid var(--shiny-hairline);
+		border-radius: 0.55rem;
+		background: var(--shiny-surface-2);
+		color: var(--shiny-text-faint);
+	}
+
+	.lib-switch-filter:focus-within {
+		border-color: color-mix(in srgb, var(--lib-accent) 60%, transparent);
+	}
+
+	.lib-switch-filter input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		outline: 0;
+		background: transparent;
+		color: var(--shiny-text-strong);
+		font: inherit;
+		font-size: var(--sl-text-sm);
 	}
 
 	.lib-switch-list {
-		padding: 0.25rem 0;
-		max-height: 50vh;
+		max-height: min(55vh, 26rem);
 		overflow-y: auto;
-		border-top: 1px solid var(--sl-color-hairline);
+		padding: 0.3rem;
+		scrollbar-color: var(--sl-color-gray-5) transparent;
+	}
+
+	.lib-switch-heading {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0.55rem 0 0.2rem;
+		padding: 0 0.55rem;
+		font-family: var(--shiny-font-display);
+		font-size: 0.68rem;
+		font-weight: 650;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--shiny-text-faint);
+	}
+
+	.lib-switch-heading::after {
+		content: '';
+		flex: 1;
+		height: 1px;
+		background: var(--shiny-hairline);
+	}
+
+	.lib-switch-section:first-child .lib-switch-heading {
+		margin-top: 0.2rem;
 	}
 
 	.lib-switch ul {
@@ -194,40 +382,97 @@ const unscopedSidebar = sidebar
 		padding: 0;
 	}
 
-	.lib-switch-heading {
-		margin: 0.5rem 0 0.15rem;
-		padding: 0 0.75rem;
-		font-size: var(--sl-text-xs);
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-		color: var(--sl-color-gray-3);
-	}
-
 	.lib-switch li a {
-		display: block;
-		padding: 0.3rem 0.75rem;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.32rem 0.55rem;
+		border-radius: 0.5rem;
 		font-size: var(--sl-text-sm);
-		color: var(--sl-color-gray-2);
+		color: var(--shiny-text-muted);
 		text-decoration: none;
+		transition: background-color 0.15s ease, color 0.15s ease;
 	}
 
-	.lib-switch li a:hover {
-		color: var(--sl-color-white);
-		background: var(--sl-color-gray-6);
+	.lib-switch li a:hover,
+	.lib-switch li a:focus-visible {
+		color: var(--shiny-text-strong);
+		background: var(--shiny-surface-hover);
+		outline: none;
 	}
 
 	.lib-switch li a[aria-current] {
-		color: var(--sl-color-text-accent);
+		color: var(--shiny-text-strong);
 		font-weight: 600;
+		background: color-mix(in srgb, var(--lib-accent) 16%, transparent);
+	}
+
+	.lib-switch li a[aria-current] :global(svg) {
+		color: var(--lib-accent);
+	}
+
+	.lib-switch-empty {
+		margin: 0;
+		padding: 0.75rem 0.55rem;
+		font-size: var(--sl-text-sm);
+		color: var(--shiny-text-faint);
 	}
 
 	.lib-switch-all {
-		display: block;
-		padding: 0.5rem 0.75rem;
-		border-top: 1px solid var(--sl-color-hairline);
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.6rem 0.85rem;
+		border-top: 1px solid var(--shiny-hairline);
 		font-size: var(--sl-text-sm);
-		color: var(--sl-color-text-accent);
+		font-weight: 600;
+		color: var(--lib-accent);
 		text-decoration: none;
+		transition: background-color 0.15s ease;
+	}
+
+	.lib-switch-all:hover {
+		background: var(--shiny-surface-hover);
+	}
+
+	.lib-switch-all :global(svg) {
+		transition: transform 0.2s var(--shiny-ease);
+	}
+
+	.lib-switch-all:hover :global(svg) {
+		transform: translateX(3px);
+	}
+
+	/* A tighter page list: top-level entries no longer read as big section headings */
+	.lib-pages :global(.top-level > li + li) {
+		margin-top: 0.15rem;
+	}
+
+	.lib-pages :global(.top-level > li > a.large),
+	.lib-pages :global(.group-label > .large) {
+		font-family: inherit;
+		font-size: var(--sl-text-sm);
+		letter-spacing: 0;
+	}
+
+	.lib-pages :global(.top-level > li > a.large) {
+		font-weight: 500;
+		color: var(--shiny-text-muted);
+	}
+
+	.lib-pages :global(.top-level > li > a.large[aria-current='page']) {
+		color: var(--shiny-text-strong);
+		font-weight: 600;
+	}
+
+	.lib-pages :global(.group-label > .large) {
+		font-weight: 600;
+		color: var(--shiny-text);
+	}
+
+	/* Category groups outside a library (UI Controls' headings) keep a little more air */
+	.lib-pages:not(.is-scoped) :global(.top-level > li:has(> details) + li) {
+		margin-top: 0.3rem;
 	}
 </style>
