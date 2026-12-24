@@ -16,7 +16,7 @@ All of this runs from `dotnet build` with no Xcode project. You need Xcode insta
 |---|---|---|
 | `live` | Debug | Your C# runs **on the Mac** under CoreCLR, and a thin SwiftUI shell on the watch simulator renders it over loopback. You get the full .NET debugger and Hot Reload. |
 | `simulator` | Release | NativeAOT, linked into a watch simulator app |
-| `device` | `-p:WatchTarget=device` | NativeAOT for a real Apple Watch (arm64, watchOS 26+) |
+| `device` | `-p:WatchTarget=device` | NativeAOT for a real Apple Watch (arm64, watchOS 27+) |
 
 ```bash
 dotnet run -f net11.0                                   # live mode
@@ -37,12 +37,35 @@ dotnet build -f net11.0 -p:WatchTarget=device -p:CodesignKey="Apple Development:
 |---|---|
 | `WatchTarget` | `live`, `simulator` or `device` |
 | `WatchSimulator` | Name or UDID of the simulator to run on |
-| `WatchMinimumOSVersion` | Default 10.0 on the simulator. Devices need 26.0 or later, which the SDK enforces. |
+| `WatchMinimumOSVersion` | Default 10.0 on the simulator. Devices need 27.0 or later, which the SDK enforces (see [caveats](#caveats)). |
 | `WatchLivePort` | Live mode's loopback port; the default is derived from `ApplicationId` |
-| `CodesignKey`, `CodesignProvision`, `CodesignEntitlements` | Device signing |
+| `CodesignKey`, `CodesignProvision`, `CodesignEntitlements` | Device signing. The entitlements are taken from the profile (application id, team, `get-task-allow`) plus yours, and the build fails if the profile doesn't grant one of yours. |
+| `WidgetCodesignProvision` | Device signing for the complications extension (`<ApplicationId>.widgets`) |
+| `WatchContainerAppId`, `WatchContainerProvision` | [App Store](#publishing-to-the-app-store): the iOS container's bundle id and profile |
 | `<WatchSwift Include="*.swift" />` | Your own Swift, compiled into the app (see [custom controls](/orbit/custom-controls)) |
 | `<WatchResource Include="…" />` | Files copied into the bundle |
-| `Info.plist`, `Entitlements.plist`, `Assets.xcassets` | Picked up automatically from the project folder. Your `Info.plist` keys win. |
+| `Info.plist`, `Entitlements.plist`, `Assets.xcassets`, `PrivacyInfo.xcprivacy` | Picked up automatically from the project folder. Your `Info.plist` keys win; your privacy manifest is merged with the one the SDK writes. |
+
+## Publishing to the App Store
+
+A watch app inside a [MAUI phone app](/orbit/maui#embedding-the-watch-app) ships with the phone app: archive that. A standalone watch app ships in an iOS container that is never launched, the one Xcode makes for watch-only apps. `OrbitWatchArchive` builds it:
+
+```bash
+dotnet build -f net11.0 -c Release -p:WatchTarget=device -t:OrbitWatchArchive \
+  -p:CodesignKey="Apple Distribution: …" -p:CodesignProvision=watch.mobileprovision \
+  -p:WatchContainerProvision=container.mobileprovision
+# → bin/Release/watch-device/AppStore/<App>.ipa and <App>.xcarchive
+```
+
+- **Bundle ids:** the container's id is `WatchContainerAppId`, by default your `ApplicationId` without a `.watchkitapp` suffix. The App Store record uses the container's id.
+- **Required:** an `Assets.xcassets` with an `AppIcon` (one 1024×1024 image is enough), an Apple Distribution identity and App Store profiles. The target checks for them before it packages.
+- **Upload:** the `.ipa` goes through Transporter, or run `-t:OrbitWatchValidate` (App Store Connect's checks, no upload) and `-t:OrbitWatchUpload` with `-p:AppStoreApiKey=<key id> -p:AppStoreApiIssuer=<issuer id>`. The key file goes in `~/.appstoreconnect/private_keys/`. The `.xcarchive` opens in Xcode's Organizer.
+
+Every build also does what Xcode would for App Store Connect:
+
+- **Privacy manifest:** each bundle gets a `PrivacyInfo.xcprivacy` declaring the APIs the .NET runtime calls: file timestamps, system boot time, disk space and `UserDefaults`.
+- **Toolchain keys:** each Info.plist gets the keys App Store Connect uses to check the SDK and Xcode version (`DTSDKName`, `DTXcode`, …).
+- **Import check:** the build fails with ORBIT0001 if the binary imports anything the watchOS SDK marks prohibited.
 
 ## Testing on the simulator
 
@@ -61,8 +84,9 @@ xcrun simctl launch <watch udid> <bundle id>
 
 ## Caveats
 
-- **Unsupported toolchain.** Restamping iOS objects as watchOS works because the ABI is identical, but the runtime was never tested on watchOS by its authors, and App Store acceptance is unproven. Submit a TestFlight build early.
-- **arm64 only, watchOS 26+.** NativeAOT can't target `arm64_32`, the ABI older watches use.
+- **Unsupported toolchain.** Restamping iOS objects as watchOS works because the ABI is identical, but the runtime was never tested on watchOS by its authors. The one call the runtime makes that watchOS prohibits (a debugger-only exception port) is replaced at link time, and every build is checked against the watchOS SDK, but App Store acceptance is unproven: submit a TestFlight build early.
+- **arm64 only, watchOS 27+.** NativeAOT can't target `arm64_32`. watchOS 26 still runs on arm64_32 watches (Series 8, SE 2nd generation, the first Ultra); watchOS 27 runs only on arm64 ones (Series 9 and later, Ultra 2 and later, SE 3).
+- **No processes:** `Process.Start` throws `PlatformNotSupportedException`.
 - **Networking:** use `WatchHttp.CreateClient()`. Real watches restrict BSD sockets for most apps, so `SocketsHttpHandler` works in the simulator only.
 - **Runtime identity:** `OperatingSystem.IsWatchOS()` is false and `RuntimeInformation` reports iOS. Use `WatchDevice.Current.Platform`.
 - **Globalization is invariant:** there's no ICU on the watch.

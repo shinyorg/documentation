@@ -40,6 +40,7 @@ The `<WatchApp>` project is a normal [Shiny.Orbit watch app](/orbit/watch). It n
 - Its watchOS head is built with NativeAOT, for the simulator or a device to match the phone build's runtime identifier.
 - It's copied into `YourApp.app/Watch/` before the phone app is signed.
 - Its bundle id becomes `<your app id>.watchkitapp`, with `WKCompanionAppBundleIdentifier` set and `WKRunsIndependentlyOfCompanionApp` defaulting to true.
+- It gets your app's `ApplicationDisplayVersion` and `ApplicationVersion`, because App Store Connect requires an embedded app's versions to match. The same goes for `<WidgetExtension>` and `<NotificationExtension>`.
 - Installing the phone app installs the watch app on the paired watch. On a simulator run, the watch app is installed on the paired watch simulator, and the phone app launches next to it.
 
 **Android:**
@@ -51,6 +52,7 @@ The `<WatchApp>` project is a normal [Shiny.Orbit watch app](/orbit/watch). It n
 | `ApplicationId` | iOS: overrides `<app id>.watchkitapp` (it must start with your app id) |
 | `RunsIndependently` | iOS: `false` to require the phone app |
 | `CodesignKey`, `CodesignProvision`, `CodesignEntitlements` | iOS device builds: the watch app's own signing |
+| `WidgetCodesignProvision` | iOS device builds: the profile for the watch app's complications (`<watch app id>.widgets`) |
 
 | Property | Meaning |
 |---|---|
