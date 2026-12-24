@@ -130,5 +130,5 @@ Eddystone is a plain BLE scan on every platform:
 | Platform | Details |
 | --- | --- |
 | **iOS / Mac Catalyst / macOS** | `NSBluetoothAlwaysUsageDescription` in `Info.plist` |
-| **Android** | `BLUETOOTH_SCAN` with `usesPermissionFlags="neverForLocation"` |
+| **Android** | `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT`, plus `ACCESS_FINE_LOCATION` - no `neverForLocation` flag, which makes Android filter beacon frames out of the scan (see [Monitoring](/client/beacons/monitoring#permissions)) |
 | **Windows** | the `bluetooth` capability for a packaged app |

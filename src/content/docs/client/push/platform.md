@@ -56,10 +56,12 @@ public override Task OnReceived(PushNotification notification)
 
 The builder automatically resolves:
 - **Title & body** from the notification payload
-- **Small icon** from the `notification` drawable resource, falling back to the app icon
+- **Small icon** from the `notification` drawable resource, falling back to the app icon - also when the message names an icon the app doesn't have
 - **Color** from the notification color field mapped to an Android color resource
-- **Channel** from the notification channel ID or the default channel in `FirebaseConfig`
-- **Tap intent** from the click action or the default `ShinyPushIntents.NotificationClickAction`
+- **Channel** from the first that exists: the message's channel ID, `FirebaseConfig.DefaultChannel`, the manifest's `default_notification_channel_id`, then FCM's fallback channel - so the notification is never dropped for a missing channel
+- **Tap intent** from the click action, or `FirebaseConfig.IntentAction` (default `ShinyPushIntents.NotificationClickAction`), so `OnEntry` fires; the intent targets this app only
+
+Call one `AddPush` overload (`AddPush<TDelegate>()`, the `FirebaseConfig` overload or Azure Notification Hubs). Repeated calls no longer register the push manager twice - the last `FirebaseConfig` passed wins.
 
 #### Notify
 

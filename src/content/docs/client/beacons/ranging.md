@@ -101,9 +101,14 @@ actually in range.
 permissions:
 
 ```xml
-<uses-permission android:name="android.permission.BLUETOOTH_SCAN"
-                 android:usesPermissionFlags="neverForLocation" />
+<!-- no neverForLocation: Android filters beacon advertisements out of a scan declared that way -->
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 ```
+
+On Android 12+ `RequestAccess()` requests `ACCESS_FINE_LOCATION` along with the Bluetooth permissions when the
+app declares it; without `neverForLocation`, Android withholds scan results until fine location is granted.
 
 ## Platform behaviour
 

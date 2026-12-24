@@ -80,9 +80,9 @@ cb.SetWrite(request =>
 }, WriteOptions.Write);
 ```
 
-`WriteOptions` flags: `Write`, `WriteWithoutResponse`, `AuthenticatedSignedWrites`, `EncryptionRequired`
+`WriteOptions` flags: `Write = 1`, `WriteWithoutResponse = 2`, `AuthenticatedSignedWrites = 4`, `EncryptionRequired = 8`. Each flag means only itself - combine them with `|` (`WriteOptions.Write | WriteOptions.WriteWithoutResponse` offers both write types). `WriteWithoutResponse` on its own offers write-without-response only, and `EncryptionRequired` on its own means an encrypted write with response.
 
-On Android and Apple platforms a long (queued / prepared) write - which iOS centrals use on their own for values up to 512 bytes - reaches the write handler **once**, with the whole value; `request.Offset` is where it starts. Every `GattState` you respond with maps to a real ATT error code on every platform, so the central sees the failure you chose.
+On Android and Apple platforms a long (queued / prepared) write - which iOS centrals use on their own for values up to 512 bytes - reaches the write handler **once**, with the whole value; `request.Offset` is where it starts. On Apple platforms only the parts of a long write are joined: write-without-response packets that arrive in the same batch each reach the handler on their own, in order, and the batch is answered as soon as the handlers call `Respond`. Every `GattState` you respond with maps to a real ATT error code on every platform, so the central sees the failure you chose.
 
 ### When a handler throws
 
@@ -145,7 +145,7 @@ send is skipped only if none of them is subscribed). Don't put per-central data 
 by several centrals on Linux.
 :::
 
-`NotificationOptions` flags: `Notify`, `Indicate`, `EncryptionRequired`
+`NotificationOptions` flags: `Notify = 1`, `Indicate = 2`, `EncryptionRequired = 4`, combined with `|`. `Indicate` on its own offers indications only (`Notify | Indicate` offers both), and `EncryptionRequired` on its own means encrypted notifications.
 
 ## Messages Longer Than One Operation
 

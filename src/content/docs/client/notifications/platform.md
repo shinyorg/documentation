@@ -37,7 +37,7 @@ await notifications.Send(new AndroidNotification
 | `ColorResourceName` | `string?` | `null` | Android resource name for the accent color |
 | `Category` | `string?` | `null` | Notification category (e.g. `"alarm"`, `"email"`, `"progress"`) |
 | `Ticker` | `string?` | `null` | Ticker text shown briefly in the status bar |
-| `LaunchActivityType` | `Type?` | `null` | Specific activity to launch when tapped. `null` uses the `AndroidConfiguration` value |
+| `LaunchActivityType` | `Type?` | `null` | Specific activity to launch when tapped. `null` uses the `AndroidConfiguration` value. For a scheduled, repeating or geofence notification it is stored by its Java class name and opened when the notification fires |
 | `LaunchActivityFlags` | `ActivityFlags?` | `null` | Intent flags for the launch activity. `null` uses the `AndroidConfiguration` value |
 
 :::tip

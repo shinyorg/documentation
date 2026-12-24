@@ -8,6 +8,8 @@ Notifications can be triggered at a specific time, on a repeating schedule, or w
 
 :::note
 A notification can only have **one** trigger type. You cannot combine `ScheduleDate`, `RepeatInterval`, and `Geofence` on the same notification.
+
+Sending a notification with the `Id` of one that is already scheduled or showing replaces it on every platform - the earlier one's alarm, repeat or geofence no longer fires.
 :::
 
 ## Scheduled Notifications
@@ -75,7 +77,7 @@ await notifications.Send(new Notification
 `TimeOfDay` is **local** time (the device time zone, DST-aware) on every platform, and fires today if that time is still ahead, otherwise on the next day (or the next matching `DayOfWeek`). Use either `Interval` or `TimeOfDay`, never both.
 
 - **iOS / Mac Catalyst / macOS:** a repeating `Interval` must be at least 1 minute - `Send` throws `InvalidOperationException` otherwise.
-- **Android:** scheduled and repeating notifications are re-armed after a reboot (the library declares `RECEIVE_BOOT_COMPLETED`); any that came due while the device was off are shown at boot.
+- **Android:** scheduled and repeating notifications are re-armed after a reboot (the library declares `RECEIVE_BOOT_COMPLETED`), every time the app starts, and when exact alarm access is granted - so a force-stop or turning "Alarms & reminders" off doesn't stop them until the next reboot. Any that came due while the device was off are shown at boot.
 - **Windows:** there is no repeating toast, so Shiny schedules the next 30 occurrences and tops them up each time the app starts - a short `Interval` runs out if the app is not opened.
 
 :::note[Linux]
@@ -84,7 +86,7 @@ Linux has no OS-level scheduler, so repeating notifications fire from an in-proc
 
 ## Geofence Notifications
 
-Trigger a notification when the user enters a geographic area. Requires `AccessRequestFlags.LocationAware`.
+Trigger a notification when the user enters a geographic area. Requires `AccessRequestFlags.LocationAware`. Geofence notifications work on iOS and Android only - Mac Catalyst, macOS and Windows have no location trigger, so `Send` throws `NotSupportedException` there.
 
 ```csharp
 // First, request location-aware access

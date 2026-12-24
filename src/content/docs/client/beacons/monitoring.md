@@ -88,6 +88,14 @@ default) without a matching advertisement is treated as exited.
 On **Android** a foreground service with a visible notification keeps that scan alive once the app
 leaves the foreground. Its service type is `connectedDevice`, not `location`: Android 14 requires the
 declared type to match what the service actually does, and a BLE scan is not a location activity.
+Monitoring keeps running after the app is swiped away, and when the app is relaunched in the background
+(push, job, broadcast) the scan comes back up in-process, because Android 12+ refuses to start the
+foreground service from there.
+
+Ranging, monitoring and Eddystone scanning share **one** BLE scan on these platforms. It switches to the
+low-latency configuration as soon as anything ranges or reads Eddystone, and back to low power about 10
+seconds after the last one leaves; restarts are rate limited to stay under Android's 5 scan starts per 30
+seconds, past which Android silently delivers nothing.
 
 On **Windows, Linux and Blazor** there is no service to keep the scan alive, so monitoring runs while
 the app does: it resumes at startup for any regions still registered, and a scan that fails is retried
@@ -155,12 +163,21 @@ reads the current status on every call, so it picks that up.
 **Android**
 
 ```xml
-<uses-permission android:name="android.permission.BLUETOOTH_SCAN"
-                 android:usesPermissionFlags="neverForLocation" />
+<!-- no neverForLocation: Android filters beacon advertisements out of a scan declared that way -->
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+<!-- without neverForLocation, Android 12+ withholds scan results until fine location is granted -->
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 ```
+
+Don't add `android:usesPermissionFlags="neverForLocation"` to `BLUETOOTH_SCAN` in a beacon app, even though
+the generic BLE guidance recommends it: Android documents that it filters beacons out of the scan.
+`BLUETOOTH_CONNECT` is required as well - `RequestAccess()` returns `NotSetup` (and `StartMonitoring` throws)
+without both. When `ACCESS_FINE_LOCATION` is declared, `RequestAccess()` requests it on Android 12+ along with
+the Bluetooth permissions.
 
 `POST_NOTIFICATIONS` is not strictly required, but without it the foreground service's notification
 is invisible, which is a poor experience and looks like the feature is not running.

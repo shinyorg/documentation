@@ -36,9 +36,11 @@ The PSM is platform-assigned and returned via `instance.Psm` — advertise it to
 
 Each `L2CapChannel` is an `IDisposable` record. Dispose it to close that specific central's channel; the listener stays open for further connections until `instance.Dispose()` is called.
 
+`instance.Completion` is a task that tracks the listener itself. It completes when the instance is disposed, and on Android and Linux it faults when the listener gives up after repeated accept failures (Bluetooth switched off and on, say) - open a new listener when that happens. `L2CapTicketBroker` does this on its own: the next `Reserve` reopens the listener.
+
 ## Reading Data
 
-`DataReceived` is a hot observable. Each emission is a right-sized `byte[]` payload as bytes become available. It completes when the central closes its end and surfaces I/O errors via `OnError`.
+`DataReceived` is a cold observable on every platform: reading starts when it is subscribed, so subscribe **once** per channel, as soon as the channel opens. Each emission is a right-sized `byte[]` payload as bytes become available. It completes when the central closes its end and surfaces I/O errors via `OnError`.
 
 ```csharp
 channel.DataReceived.Subscribe(
