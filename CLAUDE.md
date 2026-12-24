@@ -35,6 +35,8 @@ Always run `npm run build` after non-trivial content/config changes — MDX erro
 - Every sidebar item labelled `Getting Started` opens with a copy-paste AI agent prompt (`AgentPrompt.astro`, built in
   `src/data/agentPrompt.ts` from the page's `<AiSkill>` / `<LibBuilder>` / `<NugetBadge>`, the AI Skills tables and
   `libraryCatalog.ts`). Nothing to add per page; keep a new library's skill row on `foundation/ai-skills.mdx`.
+  Topics whose libraries are single pages (MAUI Platforms, `SINGLE_PAGE_TOPICS` in `agentPrompt.ts`) get the
+  prompt on any topic-level page that has a skill row there instead.
 - Release-note `<RN>` entries that contain a code fence need their opening/closing tags on their own lines, or the MDX build fails.
 - This is a docs repo, not the library source — when documenting Shiny APIs, verify against the real library/sample code in the sibling `shinyorg/*` repos rather than inventing API surface.
 

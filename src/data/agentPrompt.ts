@@ -56,7 +56,15 @@ const PAGE_SKILLS: Record<string, string> = {
 /** A topic-level Getting Started item has no group above it; name it after the suite instead. */
 const TOPIC_LIBRARY_NAMES: Record<string, string> = {
     controls: 'Shiny Controls',
+    mauiplatforms: 'MAUI Platforms',
 };
+
+/**
+ * Topics whose libraries are single pages rather than groups with a Getting Started item (MAUI
+ * Platforms: Web, tvOS, Skia, …). A topic-level page there gets a prompt when the AI Skills tables
+ * map a skill to it, named after its own sidebar label (the topic's landing page after the topic).
+ */
+const SINGLE_PAGE_TOPICS = new Set(['mauiplatforms']);
 
 const toHref = (link: string) => `/${link.replace(/^\/+/, '').replace(/\/+$/, '')}/`.replace(/^\/\/$/, '/');
 
@@ -65,7 +73,7 @@ const pathFor = (id: string) => {
     return trimmed ? `/${trimmed}/` : '/';
 };
 
-function collectGettingStarted(): Map<string, GettingStarted> {
+function collectGettingStarted(skillPages: Map<string, string>): Map<string, GettingStarted> {
     const found = new Map<string, GettingStarted>();
     const walk = (items: SidebarNode[] | undefined, chain: string[], topicId: string) => {
         for (const item of items ?? []) {
@@ -76,6 +84,14 @@ function collectGettingStarted(): Map<string, GettingStarted> {
     };
     for (const topic of sidebarTopics as (SidebarNode & { id: string })[])
         walk(topic.items, [], topic.id);
+
+    const singlePages = (sidebarTopics as (SidebarNode & { id: string })[])
+        .filter((topic) => SINGLE_PAGE_TOPICS.has(topic.id))
+        .flatMap((topic) => (topic.items ?? [])
+            .filter((item) => item.link && item.label && skillPages.has(toHref(item.link)))
+            .map((item) => ({ topic, item, href: toHref(item.link!) })));
+    for (const { topic, item, href } of singlePages)
+        found.set(href, { topicId: topic.id, chain: href === toHref(topic.link ?? '') ? [] : [item.label!], href });
     return found;
 }
 
@@ -96,8 +112,8 @@ function skillsByDocsLink(): Map<string, string> {
 }
 
 const knownSkills = new Set(skills.map((s) => s.name));
-const gettingStartedPages = collectGettingStarted();
 const docsSkills = skillsByDocsLink();
+const gettingStartedPages = collectGettingStarted(docsSkills);
 const catalogLibraries = getCatalog().flatMap((c) => c.libraries);
 
 const versionByPackage = new Map<string, string>();
@@ -180,6 +196,9 @@ function libraryName(page: GettingStarted): string {
     const last = page.chain.at(-1);
     if (!last)
         return TOPIC_LIBRARY_NAMES[page.topicId] ?? page.topicId;
+    // "Skia (MAUI Platforms)": a single-page library is a part of its topic, not a library of its own.
+    if (SINGLE_PAGE_TOPICS.has(page.topicId) && page.chain.length === 1)
+        return `${last} (${TOPIC_LIBRARY_NAMES[page.topicId] ?? page.topicId})`;
     const owner = page.chain.length > 1 && catalogLibraries.some((l) => l.label === page.chain[0])
         ? page.chain[0]
         : undefined;
