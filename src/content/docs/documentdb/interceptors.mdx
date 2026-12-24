@@ -300,6 +300,23 @@ Other backends follow their own transaction model (`ctx.Store` is always safe to
 within one type/partition; MongoDB is fully transactional only on a replica set, committed-state otherwise;
 IndexedDB / DynamoDB / Azure Table are committed-state reads only.
 
+## Side effects after commit (`ctx.OnCommitted`)
+
+Work that must only happen once the write is durable — queueing a message to another system, calling an
+external API — goes through `ctx.OnCommitted`. Inside a unit of work, `SaveChanges`, an explicit
+transaction or a single relational write, the callback is queued and runs after the **outermost** commit (once,
+in order, before the committing call returns); it is **dropped on rollback**. When the write has no pending
+transaction (the JSON collection lane, providers that commit each write as it lands) it runs immediately.
+
+```csharp
+public Task AfterWrite(DocumentWriteContext ctx, CancellationToken ct)
+    => ctx.OnCommitted(ct => this.bus.Publish(new OrderChanged(ctx.Id!), ct), ct);
+```
+
+The data is already committed when a callback runs, so an exception from one surfaces from the committing call
+without undoing the write — handle failures inside the callback when that matters. A callback that runs
+immediately is still inside `AfterWrite`: don't call back into the same store from it.
+
 ## Ordering interceptors
 
 Both `IDocumentInterceptor` and `IDocumentBulkInterceptor` expose `int Order => 0`. Lower runs first; ties

@@ -5,6 +5,92 @@ tableOfContents: true
 
 import RN from '/src/components/ReleaseNote.astro';
 
+## 15.3 - December 24, 2026
+
+A deep bug-fix release across the core, every provider and the integrations. Fixes that change observable behavior are listed as breaking.
+
+### Core
+
+<RN type="fix">**A versioned `Upsert` now checks the version.** On SQLite, DuckDB, MySQL/MariaDB and Oracle the version check was appended to the end of the upsert SQL, where it became part of the `UpdatedAt` assignment. A stale `Upsert` overwrote the newer row without a `ConcurrencyException` and set `UpdatedAt` to 0/1 (DuckDB and Oracle failed with a SQL error). Versioned upserts now take the read-merge-write path, which checks the version.</RN>
+<RN type="fix">**Shared-table multi-tenancy is enforced everywhere.** `Upsert` could merge into another tenant's row with the same id. It now reports "already exists". Also tenant-scoped now: `WithinRadius`, `WithinBoundingBox`, `NearestNeighbors`, geometry search, `NearestVectors`, `FullTextSearch`, `GetBlob`, the JSON-collection `Remove`/`BatchRemove`/`Clear`, and backup export/restore (rows keep their `tenantId`). See [Multi-tenancy](/documentdb/multi-tenancy/#shared-table).</RN>
+<RN type="fix">String queries (`Query<T>("…")`, `QueryStream`, the JSON lane and their transactional forms) now apply global query filters, so soft-deleted documents no longer come back. `Count` already applied them.</RN>
+<RN type="fix">`session.AddRange` / repeated `session.Add` / `DocumentSet.BatchInsert` inside a transaction used the fast multi-row insert unconditionally, writing rows with no `TenantId` and skipping spatial, vector and blob sync. They now fall back to single inserts when the fast path isn't safe.</RN>
+<RN type="fix">`Clear<T>()` inside a transaction now runs the bulk interceptors, so soft delete stays a soft delete. The JSON-collection removes also run interceptors and honor global filters.</RN>
+<RN type="fix">A unique-index violation on a type with an auto-generated int/long id surfaced only after 10,001 insert attempts. The retry now applies only to primary-key collisions, using a savepoint inside a transaction.</RN>
+<RN type="fix">The first write to a custom-mapped table inside a unit of work used a reduced table init (no `TenantId` column, spatial tables, full-text, computed columns or unique indexes) and could fail with "no column named TenantId". Tables are now fully initialized before the unit begins.</RN>
+<RN type="fix">Concurrent first upserts of the same id no longer fail with a raw duplicate-key error on PostgreSQL, CockroachDB and Oracle; the loser re-reads and merges.</RN>
+<RN type="fix">Single writes with sidecars (blob, spatial, vector) or temporal history now commit in one transaction with them. Before, a failure after the body write left the index or history stale.</RN>
+<RN type="fix">A failed `Commit` left the session stuck ("transaction already active"). A failed shared-connection init left the store unusable ("connection already open"). Rollbacks after a cancelled token masked the original exception. All fixed.</RN>
+<RN type="fix">`OrderedPartitions` in the [outbox](/documentdb/outbox/#ordering) now holds back later messages of a partition while an earlier one is backed off or being retried.</RN>
+<RN type="fix">On the non-SQL providers, `Remove<T>(id)` threw "No JsonTypeInfo registered" for a type the store's options couldn't resolve. It now only needs the id, as on the relational store.</RN>
+<RN type="feature">**`DocumentWriteContext.OnCommitted`** runs a callback after the outermost transaction commits, or immediately when there is none, and drops it on rollback. Use it for side effects that must only happen once a write is durable. See [Interceptors](/documentdb/interceptors/#side-effects-after-commit-ctxoncommitted).</RN>
+<RN type="enhancement">`SetProperty`/`RemoveProperty` now run the Update interceptors and re-sync spatial/vector sidecars when the type has either or interceptors are registered. That path reads the document under a row lock and saves it through `Update`, which bumps a mapped version. The plain in-place path still leaves the version alone. See [CRUD](/documentdb/crud/#update-a-single-property-setproperty).</RN>
+
+### Queries
+
+<RN type="fix">**Date filters ignored the culture.** Date parameters were formatted with the current culture, so th-TH (Buddhist year), fi-FI (`.` time separator) and other cultures matched nothing in relational `Where` filters and cursor seeks. Formatting is now invariant everywhere in the query pipeline.</RN>
+<RN type="fix">Cursor paging ordered by an enum stored as a string (`JsonStringEnumConverter`) never ended; the cursor now holds the enum's name.</RN>
+<RN type="breaking">`x.Prop > nullValue` (and `>=`, `<`, `<=`) now matches nothing, as in C#. It used to behave like `IS NOT NULL`. This applies to LINQ, compiled filters, MongoDB and Cosmos DB.</RN>
+<RN type="breaking">`Contains`/`StartsWith`/`EndsWith` with an ignore-case `StringComparison` (or `StartsWith(v, true, culture)`) now really ignore case. They used to silently use the provider's default, which is case-sensitive on PostgreSQL. A comparison argument that isn't a constant now throws `NotSupportedException`.</RN>
+<RN type="fix">Projections: sub-query predicates now match string-stored enums; `!=` counts null elements as `Where` does; LIKE uses the provider's concatenation (it was `||`, which is logical OR on MySQL); `Contains('%')` with a `char` is escaped; `OrderBy` sorts numbers as numbers; paging without an `OrderBy` works on SQL Server.</RN>
+<RN type="breaking">Ungrouped `Sql.Min`/`Sql.Max` over no rows return null for nullable, string and date results instead of 0, and compare dates and strings by their real type.</RN>
+<RN type="fix">`Having("name == 'O''Brien'")` now parses doubled quotes like the main grammar. The compiled-filter cache no longer keeps every store's options alive. A filter with an empty-string argument, or a placeholder used twice, is now cached.</RN>
+
+### Mapping, geo and full-text
+
+<RN type="fix">Radius and distance searches missed points across the ±180° meridian and near the poles, because the pre-filter box wasn't wrapped or clamped. The box is now exact for large radii too.</RN>
+<RN type="breaking">**`JsonPatchDocument` follows RFC 6902.** `add` inserts into arrays and `-` appends. `move`/`copy` into an array insert. `replace`, `remove`, `test` and a `move`/`copy` source must exist. Invalid targets throw `InvalidOperationException`. `""` is the whole document, and `"/"` is the member named `""`.</RN>
+<RN type="breaking">In-memory Lucene evaluation (LiteDB, IndexedDB, `DocumentFunctions.LuceneMatch`): a punctuated term such as `e-mail` becomes a phrase of its words, and an exact phrase needs its words in order. Text is normalized and tokenized by Unicode character, so accents, combining marks and surrogate pairs work.</RN>
+<RN type="fix">`GeoPointJsonConverter` skips unknown members such as `crs`. Blob collection items follow the store's naming policy, so `x.Files.Any(f => f.Length > n)` matches; old data still reads. Numeric ids format with the invariant culture. Union case tests treat dictionaries as objects. Unique-index keys escape their separator.</RN>
+<RN type="fix">`AddDocumentStore(configure, multiTenant: true)` now registers `IDocumentSessionFactory` and the `DocumentStoreOptions` singleton.</RN>
+
+### Relational providers
+
+<RN type="fix">SQL Server: `x.Address != null` on an object or array now works. It used `JSON_VALUE`, which returns NULL for objects. Also on SQL Server: string comparisons no longer stop matching past 4000 characters, a null `bool?` no longer matches `== false`, full-text `maxResults` applies after the type filter, and every `MERGE` takes `HOLDLOCK`.</RN>
+<RN type="fix">A collection stored as JSON `null` now counts as empty. PostgreSQL and CockroachDB threw "cannot get array length of a scalar", MySQL reported one element, and Oracle unnested one row.</RN>
+<RN type="fix">Computed columns are gated by `TypeName`, so another type sharing the table can't break inserts with a failed cast. MySQL string computed columns use `VARCHAR`/`TEXT` instead of `CHAR(255)`. Existing computed columns keep their old definition until recreated.</RN>
+<RN type="fix">MySQL: the tenant index is now created (`VARCHAR(255)` column). A JSON null no longer reads as 0/false, and a real `"null"` string is no longer SQL NULL. PostgreSQL/CockroachDB: `DropAllIndexes` and the index catalog lookups now match names and quoted tables; nested geometry paths work in `Distance`. MariaDB: the index listing no longer references a missing column.</RN>
+<RN type="fix">Oracle: `Name == ""` / `!= ""` now work (exact `JSON_EXISTS` test), and null checks on objects and arrays are exact. The Oracle and DuckDB placeholder rewriters no longer touch `@word` inside string literals, quoted identifiers or comments. See [Oracle](/documentdb/oracle/#limitations).</RN>
+<RN type="enhancement">New `IDatabaseProvider.IndexName` sanitizes generated index names and caps them at 63 characters with a hash suffix. Names containing `-`, spaces or `.` no longer produce invalid DDL, and long PostgreSQL names no longer collide.</RN>
+
+### MongoDB, Amazon DocumentDB, Cosmos DB, LiteDB, IndexedDB
+
+<RN type="fix">**IndexedDB:** a single `Insert` with an int/Guid id now generates one; every new document used to be stored as id `0`. Each database gets its own connection, so a second store no longer hijacks the first. Missing object stores are created without bumping `Version`. Batch writes no longer hang when storage is full.</RN>
+<RN type="fix">**Amazon DocumentDB:** the TLS check now verifies the hostname when a CA bundle is configured; any RDS-signed certificate used to be accepted for any host. `ExecuteUpdate` no longer sends pipeline updates, which DocumentDB rejects.</RN>
+<RN type="fix">**MongoDB:** `decimal` constants match the stored numbers. OrderBy honors `[JsonPropertyName]`. A repeated id in one `BatchUpsert` merges into one write. Blob-mapped types go through the blob path in batches. The single text index covers every type in a shared collection.</RN>
+<RN type="fix">**Cosmos DB:** paths use bracket notation, so properties named `Value`, `Order`, `Top` and similar work. Multi-key `OrderBy` is sorted client-side instead of failing for want of a composite index. `BatchInsert` splits by size (2 MB) as well as count. `Count` and aggregates read every page and apply global filters. The change feed retries transient errors instead of stopping silently. `SetProperty`/`ExecuteUpdate` replace with an ETag.</RN>
+<RN type="fix">**LiteDB:** units of work run on a dedicated thread, so transactions survive an `await`. `Update`'s version check is atomic. `AfterWrite` interceptors of a `BatchInsert` run after commit.</RN>
+<RN type="fix">`Upsert` on MongoDB, Cosmos DB, LiteDB and IndexedDB is a compare-and-swap loop, so concurrent upserts no longer lose fields or throw. Generated int/long ids retry on collision.</RN>
+
+### Redis, DynamoDB, Azure Table, Firestore, RavenDB
+
+<RN type="breaking">**DynamoDB `BatchInsert` throws on a duplicate id** instead of silently overwriting. It now uses `TransactWriteItems` in chunks of 100. **Redis `BatchInsert`** likewise rejects duplicates, both within the batch and already stored.</RN>
+<RN type="fix">**Firestore `ClearAll`** deleted every root collection in the project. It now only deletes this store's `CollectionPrefix` collections. Firestore `Upsert` runs in a transaction.</RN>
+<RN type="fix">Pushdown on indexed `DateTime` properties matched nothing on DynamoDB (culture-formatted value) and Azure Table (typed literal against a string column). Azure Table integers bind as Int64. Enums stored by name push down `==` only. `!=` is no longer pushed down where a missing attribute would drop null rows.</RN>
+<RN type="fix">`SetProperty`, `RemoveProperty` and update-by-query are conditional read-modify-writes that retry on conflict on all five providers, so they can't undo a concurrent update. They throw `ConcurrencyException` after 16 attempts and publish change notifications.</RN>
+<RN type="fix">`BatchRemove` on Redis, DynamoDB and Azure Table honors global filters and soft delete, runs interceptors, publishes changes and deletes blobs. `Clear` and delete-by-query delete blobs too.</RN>
+<RN type="breaking">Redis TAG index fields are case-sensitive and use a `\u001f` separator, so `"a,b"` and case differences match correctly. An index with the old definition is rebuilt automatically on startup.</RN>
+<RN type="breaking">Azure Table ids containing `/ \ # ?` or control characters are stored under an escaped RowKey; they used to fail with a 400. RavenDB ids ending in `/` or `|` are escaped so the server no longer replaces them with a generated id. RavenDB ids stay case-insensitive; that is documented.</RN>
+<RN type="fix">Also fixed: DynamoDB blob queries follow `LastEvaluatedKey`, and its change feed pages through shards and refreshes expired iterators. Redis scans every cluster primary, and its full-text/vector search fills the page. Firestore cursors handle a null sort value. Azure Table batches are split by payload size. Query parameter binding on DynamoDB and Azure Table no longer corrupts `@idx` when binding `@id`.</RN>
+
+### Integrations
+
+<RN type="fix">**Aspire + Orleans:** `UseAspireDocumentDb` now registers the Orleans documents' version mappings on the keyed store. Without them, grain ETags never changed, stale writes overwrote newer state, and membership version checks always passed.</RN>
+<RN type="breaking">**Orleans:** a `StoreFactory` store without the version mappings is now a startup error; call `OrleansSystemDocuments.Configure(options)`. Clearing state checks the ETag (`InconsistentStateException`). A tombstone reads back as default state with `RecordExists = false` instead of a null `State`. Resuming a stream no longer redelivers the batch at the replay/live seam.</RN>
+<RN type="breaking">**REST endpoints:** a `PUT` whose body id differs from the route id now returns 400; it used to write to the body's id, outside the scope check. `PATCH` can't change the id, and its scope check runs before the write. A duplicate `POST` is 409 instead of 500. Live-tail heartbeats no longer interleave with events. Scoped scope services resolve at startup in Development. See [REST endpoints](/documentdb/rest-endpoints/#errors).</RN>
+<RN type="fix">**Data Sync:** deletes pulled from the server are applied locally; they were skipped because the tombstone has no entity. Outbound entries are queued with `OnCommitted`, so a rolled-back write is never pushed. The app's sync delegate is wrapped instead of running twice. Merge-patch conflicts no longer let local nulls delete remote fields.</RN>
+<RN type="breaking">**MCP server:** `--types` narrows a `--config` file's collections instead of replacing them (keeping their scopes). `--table`/`--max-page-size` override the file. Writes need the new `--writable A,B`, and only declared, unscoped collections qualify. See [MCP](/documentdb/mcp/).</RN>
+<RN type="fix">**OData:** nested `$select` (`Address/City`) works. `year()` and friends work on nullable dates. Malformed or unsupported filters (ordered string compares, bad Guid/enum literals) return 400 instead of 500.</RN>
+<RN type="fix">**Source generator:** `DateOnly`, `TimeOnly`, `Int128`, `UInt128`, `Half`, `JsonElement`, `JsonNode` and `object` were serialized as `{}` in generated mode; they now round-trip. Struct property setters compile. Nested contexts generate inside their containing types, and generic or private ones report the new `DDB004`. The filter-string analyzer no longer crashes on a huge placeholder index, respects naming policies, and also checks `First`/`FirstOrDefault`/`Single`/`SingleOrDefault`.</RN>
+<RN type="fix">Extensions.AI tools accept numbers and booleans sent as strings.</RN>
+
+### Admin UI
+
+<RN type="fix">**Security:** filter, sort and search paths, including paths inferred from document keys and those the assistant passes, are validated before reaching SQL; a path containing a quote could inject SQL, even through the unauthenticated export endpoint. The read-only SQL check now refuses write keywords anywhere (`WITH … DELETE`, `EXPLAIN ANALYZE DELETE`, `SELECT … INTO`, writing pragmas). What passes runs in a transaction that is always rolled back. The demo database opens read-only.</RN>
+<RN type="breaking">**Docker Desktop extension:** the container is published on `127.0.0.1` only (it was every interface), and framing is limited to the tab's own origin (`FrameAncestors=any` is refused). Remove and restart an existing extension container. The admin image now runs as uid 1654: volumes written by older images need `chown -R 1654:1654 /data`.</RN>
+<RN type="fix">Connection import "Replace" keeps the target's secrets when the bundle has none, and no longer double-encrypts its key ring. Document import streams instead of loading the file into memory and keeps envelope timestamps. The assistant's history keeps one message per reply. Browse paging and selection reset correctly after deletes and view changes.</RN>
+<RN type="breaking">Removed the obsolete `AiToolSurface.ToolNames` (use `ReadOnlyToolNames`) and the internal `UnitOfWork.Commit` alias. `ConnectionTransferService` now takes a `ConnectionManager`, and `AdminConnection` is no longer `IDisposable`.</RN>
+
 ## 15.2 - December 17, 2026
 
 <RN type="feature">**Compiled filters.** `CompiledFilter.Create((User u, int minAge) => u.Age >= minAge)` builds a `Where` predicate that is translated once and reused with new values: `store.Query<User>().Where(AdultsOver, 18)`. It takes up to four arguments, composes with every builder call and terminal, and has a string form with `{n}` placeholders (`CompiledFilter.Create<User, int>("age >= {0}")`). A null argument becomes a null test, a collection argument an `IN` set, and members of an argument can be read (`r.Min`). On the relational providers the predicate is lowered once per store and each call only binds values, with SQL identical to the one-off predicate's. A primary-key lookup on SQLite drops from about 5.6 µs to 3.7 µs. Other providers substitute the values, so the same filter works everywhere. See [Querying](/documentdb/querying/#compiled-filters).</RN>
