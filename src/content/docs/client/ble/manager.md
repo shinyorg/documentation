@@ -53,6 +53,7 @@ var scanSub = bleManager
         var name = peripheral.Name;
         var rssi = scanResult.Rssi;
         var serviceUuids = scanResult.AdvertisementData.ServiceUuids;
+        var txPower = scanResult.AdvertisementData.TxPower; // null when the advertisement carries none
     });
 
 // To stop scanning
@@ -60,6 +61,8 @@ scanSub.Dispose();
 // or
 bleManager.StopScan();
 ```
+
+Shiny applies no signal-strength filter of its own: weak peripherals (Windows used to drop anything below -80 dBm) are reported too, so filter on `Rssi` yourself if you only want nearby devices.
 
 ### Filtered Scan (Recommended)
 

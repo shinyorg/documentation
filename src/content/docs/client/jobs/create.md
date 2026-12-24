@@ -144,11 +144,11 @@ There is nothing to register for the job itself: it is created for each run with
 
 Things to know:
 
-- **Tell a user stop from an OS stop.** When the token fires, `context.IsStoppedByUser` is `true` if the user stopped the job from the system UI - abandon the work - and `false` if the OS took its time back or the caller cancelled - keep it for later. Android 14+ reports it from the stop reason (`USER`). On iOS 26+ it is set when the continued processing task expires: iOS doesn't say who ended it, but while the job keeps reporting progress, that is almost always the user. Jobs run in process never see it.
+- **Tell a user stop from an OS stop.** When the token fires, `context.IsStoppedByUser` is `true` if the user stopped the job from the system UI - abandon the work - and `false` if the OS took its time back or the caller cancelled - keep it for later. Android 14+ reports it from the stop reason (`USER`). On iOS 26+ it is set when the continued processing task expires and `ReportProgress` moved `completed` forward within the last 10 seconds: iOS doesn't say who ended it, but while the job keeps reporting progress, that is almost always the user. An expiry without recent progress counts as the system's, so report real, advancing progress. Jobs run in process never see it.
 - **Start it from the foreground.** iOS and Android only accept the request from a visible app, so `RunUserInitiated` throws `InvalidOperationException` otherwise. It also throws when the same `Identifier` is already running, or when iOS has no room and `Strategy` is `UserInitiatedSubmitStrategy.Fail` (use `Queue` to let iOS start it later). Anything that goes wrong *inside* the job, cancellation included, comes back as the `JobRunResult`.
 - **`Identifier`** takes letters, digits, `.`, `-` and `_` only. `Title` must not be empty.
 - **Report progress often.** iOS expires a continued processing task that stops reporting. `ReportProgress(completed, total)` clamps `completed` to `0..total`, and a `total` of 0 shows indeterminate progress. Android notification updates are rate limited for you.
-- **`RequiresNetwork: true`** puts a network constraint on the Android job. Android 14 insists on one for every user-initiated job, so Shiny adds it even when you don't ask, if the OS rejects the job without it.
+- **`RequiresNetwork: true`** puts a network constraint on the Android job. Android 14 insists on one for every user-initiated job, so Shiny adds it even when you don't ask, if the OS rejects the job without it. A job that loses its network isn't cancelled: the run continues, and Android restarts the job when the network returns.
 
 ### iOS setup
 

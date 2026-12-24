@@ -82,6 +82,8 @@ cb.SetWrite(request =>
 
 `WriteOptions` flags: `Write`, `WriteWithoutResponse`, `AuthenticatedSignedWrites`, `EncryptionRequired`
 
+On Android and Apple platforms a long (queued / prepared) write - which iOS centrals use on their own for values up to 512 bytes - reaches the write handler **once**, with the whole value; `request.Offset` is where it starts. Every `GattState` you respond with maps to a real ATT error code on every platform, so the central sees the failure you chose.
+
 ### When a handler throws
 
 Return `GattResult.Error(...)` or call `Respond(...)` with a specific `GattState` for failures you expect. If a read, write or subscribe handler throws instead, Shiny catches the exception so it can't crash the app:

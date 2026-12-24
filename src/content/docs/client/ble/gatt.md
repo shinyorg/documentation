@@ -65,14 +65,14 @@ var all = await peripheral.GetAllCharacteristicsAsync();
 ```csharp
 // Reactive
 peripheral
-    .ReadCharacteristic("180D", "2A37")
+    .ReadCharacteristic("180F", "2A19")
     .Subscribe(result =>
     {
         var data = result.Data;
     });
 
 // Async
-var result = await peripheral.ReadCharacteristicAsync("180D", "2A37");
+var result = await peripheral.ReadCharacteristicAsync("180F", "2A19");
 var data = result.Data;
 ```
 
@@ -243,7 +243,8 @@ Console.WriteLine($"Firmware: {deviceInfo.FirmwareRevision}");
 var battery = await peripheral.ReadBatteryInformation().ToTask();
 Console.WriteLine($"Battery: {battery}%");
 
-// Heart rate sensor (service 180D)
+// Heart rate sensor (service 180D) - subscribes to Heart Rate Measurement (2A37) notifications
+// and emits the beats per minute (8 or 16-bit) of each measurement; 2A37 is notify-only and can't be read
 peripheral
     .HeartRateSensor()
     .Subscribe(bpm => Console.WriteLine($"Heart Rate: {bpm} BPM"));

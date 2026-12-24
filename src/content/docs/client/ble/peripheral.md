@@ -210,6 +210,8 @@ var rssi = await peripheral.ReadRssiAsync();
 Console.WriteLine($"RSSI: {rssi} dBm");
 ```
 
+Windows and Blazor WebAssembly only report RSSI on scan results, so `ReadRssi()` / `ReadRssiAsync()` on a connected peripheral throws `NotSupportedException` there.
+
 ## Native Platform Objects
 
 Diagnostics and inspection tools (a debug overlay, an agent such as MAUI DevFlow) can get the platform object behind the manager or a peripheral without casting to each platform's class:
