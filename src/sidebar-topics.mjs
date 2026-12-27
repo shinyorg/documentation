@@ -208,8 +208,12 @@ export const sidebarTopics = [
         label: 'Serialization',
         jumpTo: true,
         items:[
-          { label: 'Getting Started', link: 'serialization/', dateCreated: '2026-06-07', dateUpdated: '2026-06-07' },
-          { label: 'Release Notes', link: 'serialization/release-notes', dateCreated: '2026-06-07', dateUpdated: '2026-06-07' }
+          { label: 'Getting Started', link: 'serialization/', dateCreated: '2026-06-07', dateUpdated: '2026-12-26' },
+          { label: 'Binary Serializers', link: 'serialization/binary', dateCreated: '2026-12-26', dateUpdated: '2026-12-26' },
+          { label: 'CBOR', link: 'serialization/cbor', dateCreated: '2026-12-26', dateUpdated: '2026-12-26' },
+          { label: 'MessagePack', link: 'serialization/messagepack', dateCreated: '2026-12-26', dateUpdated: '2026-12-26' },
+          { label: 'BSON', link: 'serialization/bson', dateCreated: '2026-12-26', dateUpdated: '2026-12-26' },
+          { label: 'Release Notes', link: 'serialization/release-notes', dateCreated: '2026-06-07', dateUpdated: '2026-12-26' }
         ]
       },
       {

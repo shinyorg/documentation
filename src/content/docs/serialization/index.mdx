@@ -9,7 +9,7 @@ import PlatformSupport from '/src/components/PlatformSupport.astro';
 import AiSkill from '/src/components/AiSkill.astro';
 import LibBuilder from '/src/components/Boilerplate/LibBuilder';
 
-Centralize every `JsonSerializerContext` in your app behind a single AOT-safe `ISerializer`. Decorate a context with `[ShinyJsonContext]` and the source generator auto-registers it. Decorate an element type with `[ShinyJsonInclude]` and `List<T>`, `T[]`, `IEnumerable<T>` and friends round-trip without reflection — even when the element carries an inline `[JsonConverter]`.
+Centralize every `JsonSerializerContext` in your app behind a single AOT-safe serializer, and add zero-reflection [CBOR, MessagePack and BSON](/serialization/binary) when you need bytes instead of text. Decorate a context with `[ShinyJsonContext]` and the source generator auto-registers it. Decorate an element type with `[ShinyJsonInclude]` and `List<T>`, `T[]`, `IEnumerable<T>` and friends round-trip without reflection — even when the element carries an inline `[JsonConverter]`.
 
 <PlatformSupport frameworks={["dotnet", "blazor"]} os={["android", "ios", "windows"]} />
 
@@ -22,13 +22,14 @@ Centralize every `JsonSerializerContext` in your app behind a single AOT-safe `I
 
 ## Features
 
-- Single shared `ISerializer` backed by one `JsonSerializerOptions` whose `TypeInfoResolverChain` collects every contributed context
+- Two contracts: `IStringSerializer` (text) and `IBinarySerializer` (bytes, buffers, streams). JSON implements both. CBOR, MessagePack and BSON implement `IBinarySerializer` with [source-generated, zero-reflection codecs](/serialization/binary)
+- Single shared JSON serializer backed by one `JsonSerializerOptions` whose `TypeInfoResolverChain` collects every contributed context
 - `Shiny.Json` static accessor — self-bootstrapping, sibling to `Shiny.Stores`. Works before DI exists (mobile cold-start)
 - Primitives and common BCL value types (`string`, `bool`, numerics, `decimal`, `char`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Uri`, `byte[]` and their nullable forms) work out of the box — no context needed. Registered contexts still take precedence
 - `[ShinyJsonContext]` source-generator marker on any user-declared `JsonSerializerContext` → emits a `[ModuleInitializer]` that auto-registers it. No `services.AddJsonContext(...)` calls needed
 - `[ShinyJsonInclude]` source-generator marker on element types → AOT-safe collection wrappers (`List<T>`, `T[]`, `IEnumerable<T>`, `IReadOnlyList<T>`, `IList<T>`, `ICollection<T>`, `IAsyncEnumerable<T>`) using `JsonMetadataServices.CreateListInfo<,>` and friends
 - Composes with inline `[JsonConverter(typeof(MyConverter))]` — the converter handles the element, the generated wrappers handle the collection
-- DI: `services.AddJsonSerialization()` / `AddJsonContext(...)` / `ConfigureJsonSerializer(...)` / `AddSerializer<T>()` / `UseSerializer()`
+- DI: `services.AddJsonSerialization()` / `AddJsonContext(...)` / `ConfigureJsonSerializer(...)` / `AddStringSerializer(...)` / `AddBinarySerializer(key, ...)`
 - Test isolation: `Shiny.Json.CreateTestScope(...)` adds extras for the scope and resets the cached serializer on dispose
 
 ## Setup
@@ -39,7 +40,7 @@ Centralize every `JsonSerializerContext` in your app behind a single AOT-safe `I
    dotnet add package Shiny.Extensions.Serialization
    ```
 
-2. Optionally register `ISerializer` in DI (not required for the static accessor):
+2. Optionally register it in DI (not required for the static accessor). This adds `IStringSerializer`, `IBinarySerializer` and the keyed `"json"` `IBinarySerializer`:
    ```csharp
    builder.Services.AddJsonSerialization();
    ```
@@ -55,7 +56,7 @@ Centralize every `JsonSerializerContext` in your app behind a single AOT-safe `I
    internal partial class MyAppJsonContext : JsonSerializerContext;
    ```
 
-4. Done. `Shiny.Json.Default` and any DI-resolved `ISerializer` both see your types. **You do not need `services.AddJsonContext(...)` anywhere.**
+4. Done. `Shiny.Json.Default` and any DI-resolved `IStringSerializer` both see your types. **You do not need `services.AddJsonContext(...)` anywhere.**
 </Steps>
 
 ## Auto-Registering With `[ShinyJsonContext]`
@@ -123,7 +124,7 @@ public sealed class BoxedIntConverter : JsonConverter<BoxedInt>
 ## DI Patterns
 
 ```csharp
-public class MyService(ISerializer serializer)
+public class MyService(IStringSerializer serializer)
 {
     public string Save(MyDto d) => serializer.Serialize(d);
     public MyDto Load(string j) => serializer.Deserialize<MyDto>(j);
@@ -135,9 +136,12 @@ services.ConfigureJsonSerializer(o => o.WriteIndented = false);
 // Hand-add a 3rd-party context you can't decorate
 services.AddJsonContext(ThirdPartyJsonContext.Default);
 
-// Swap the whole serializer (MessagePack, MemoryPack, etc.)
-services.AddSerializer<MyMessagePackSerializer>();
-host.Services.UseSerializer();   // snapshot DI-resolved instance into Shiny.Json.Default
+// The same JSON as bytes (UTF-8): Json.Default is also an IBinarySerializer
+public class Uploader(IBinarySerializer serializer) { }
+
+// Replace the text serializer, or add another binary format under a key
+services.AddStringSerializer<MyCustomJsonSerializer>();
+services.AddBinarySerializer("protobuf", new MyProtobufSerializer());
 ```
 
 ## Static Patterns
@@ -151,6 +155,22 @@ var back = Shiny.Json.Default.Deserialize<MyDto>(json);
 Shiny.Json.AddContext(SomeOtherContext.Default);
 Shiny.Json.Configure(o => o.WriteIndented = false);
 ```
+
+## The two contracts
+
+```csharp
+public interface IStringSerializer
+{
+    string ContentType { get; }
+    string Serialize<T>(T value);
+    string Serialize(object? value);             // the value's runtime type
+    string Serialize(object? value, Type type);
+    T Deserialize<T>(string content);
+    object? Deserialize(string content, Type type);
+}
+```
+
+`IBinarySerializer` has the same shape over `byte[]`, `IBufferWriter<byte>`, `ReadOnlyMemory<byte>`, `ReadOnlySequence<byte>` and `Stream` (see [Binary Serializers](/serialization/binary)). `Shiny.Json.Default` is a `DefaultJsonSerializer`, which implements both: `application/json` text, or its UTF-8 bytes.
 
 ## Diagnostics
 

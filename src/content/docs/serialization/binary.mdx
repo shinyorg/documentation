@@ -1,0 +1,162 @@
+---
+title: Binary Serializers
+---
+import { Steps, Aside } from '@astrojs/starlight/components';
+import NugetDownloads from '/src/components/NugetDownloads.astro';
+
+Shiny ships three binary formats, [CBOR](/serialization/cbor), [MessagePack](/serialization/messagepack) and [BSON](/serialization/bson), behind one contract, `IBinarySerializer`. Their codecs are written by a source generator at build time: there is no runtime reflection, no `Type` scanning and no third-party serializer underneath. They work unchanged under Native AOT and full trimming.
+
+| Package | Downloads |
+|---------|---------|
+| `Shiny.Extensions.Serialization.Cbor` | <NugetDownloads name="Shiny.Extensions.Serialization.Cbor" /> |
+| `Shiny.Extensions.Serialization.MessagePack` | <NugetDownloads name="Shiny.Extensions.Serialization.MessagePack" /> |
+| `Shiny.Extensions.Serialization.Bson` | <NugetDownloads name="Shiny.Extensions.Serialization.Bson" /> |
+
+## Setup
+
+<Steps>
+1. Install the formats you want. Each one brings `Shiny.Extensions.Serialization` (and its source generator) with it:
+   ```bash
+   dotnet add package Shiny.Extensions.Serialization.Cbor
+   dotnet add package Shiny.Extensions.Serialization.MessagePack
+   dotnet add package Shiny.Extensions.Serialization.Bson
+   ```
+
+2. Mark the types you serialize at the top level with `[ShinySerializable]`:
+   ```csharp
+   using System.Text.Json.Serialization;
+   using Shiny;
+
+   [ShinySerializable]
+   public record Order(Guid Id, DateTimeOffset Placed, List<Line> Lines)
+   {
+       public Payment? Payment { get; init; }
+       public Dictionary<int, string> Tags { get; init; } = new();
+   }
+
+   public record Line(string Sku, int Quantity, decimal Price);
+
+   [JsonDerivedType(typeof(Card), "card")]
+   [JsonDerivedType(typeof(Cash), "cash")]
+   public abstract class Payment { }
+   public class Card : Payment { public string Last4 { get; set; } = ""; }
+   public class Cash : Payment { public decimal Tendered { get; set; } }
+   ```
+
+3. Serialize:
+   ```csharp
+   byte[] bytes = Shiny.Cbor.Default.Serialize(order);
+   Order back = Shiny.Cbor.Default.Deserialize<Order>(bytes);
+   ```
+</Steps>
+
+`[ShinySerializable]` is generated into your project only when it references at least one format package, and its doc comment names the formats that are present. Without one, the attribute doesn't exist: the build fails with `SBIN000`, which names the packages to add, so a missing package can't quietly generate nothing.
+
+One attribute covers every format. For each format package the project references, the generator writes a codec per type and a `[ModuleInitializer]` that registers them before `Main`. A type reached from a root comes along without its own attribute. That includes member types, `[JsonDerivedType]` subtypes, and a root's `List<T>`, `IList<T>`, `ICollection<T>`, `IEnumerable<T>`, `IReadOnlyList<T>`, `IReadOnlyCollection<T>` and `T[]`. In the example, `Line`, `Card`, `Cash` and `List<Order>` all just work.
+
+For types you don't own, and for closed generics, use the assembly form:
+
+```csharp
+[assembly: ShinySerializable(typeof(Vendor.Payload))]
+[assembly: ShinySerializable(typeof(Page<Order>))]
+```
+
+## The `IBinarySerializer` contract
+
+```csharp
+public interface IBinarySerializer
+{
+    string ContentType { get; }
+
+    byte[] Serialize<T>(T value);
+    byte[] Serialize(object? value);              // the value's runtime type
+    byte[] Serialize(object? value, Type type);
+    void Serialize<T>(IBufferWriter<byte> writer, T value);
+
+    T Deserialize<T>(ReadOnlyMemory<byte> data);
+    T Deserialize<T>(ReadOnlySequence<byte> data);
+    object? Deserialize(ReadOnlyMemory<byte> data, Type type);
+
+    Task SerializeAsync<T>(Stream stream, T value, CancellationToken cancellationToken = default);
+    ValueTask<T?> DeserializeAsync<T>(Stream stream, CancellationToken cancellationToken = default);
+    IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(Stream stream, CancellationToken cancellationToken = default);
+}
+```
+
+`Shiny.Json.Default` implements it too (as UTF-8 JSON), so code written against `IBinarySerializer` can switch between JSON and a binary format with no changes. The generic methods find their codec through a static generic cache, with no lookup at all. The `object`/`Type` overloads use a dictionary of the registered codecs.
+
+## Dependency injection
+
+Each format registers itself as a keyed `IBinarySerializer`. JSON stays the unkeyed default unless you choose otherwise:
+
+```csharp
+services.AddJsonSerialization();                        // IStringSerializer + unkeyed IBinarySerializer (+ keyed "json")
+services.AddCborSerialization();                        // keyed "cbor"
+services.AddMessagePackSerialization(asDefault: true);  // keyed "msgpack", and now the unkeyed IBinarySerializer
+services.AddBsonSerialization();                        // keyed "bson"
+
+public class SyncClient(
+    [FromKeyedServices(MsgPack.Key)] IBinarySerializer wire,
+    IStringSerializer json
+) { }
+```
+
+If JSON isn't registered, the first binary format you add becomes the unkeyed `IBinarySerializer`. The keys are also constants: `Cbor.Key`, `MsgPack.Key`, `Bson.Key` and `SerializerExtensions.JsonKey`. To add your own format, call `services.AddBinarySerializer("protobuf", mySerializer, asDefault: false)`.
+
+## Your System.Text.Json attributes still apply
+
+The generator reads the same attributes System.Text.Json does, so one model can serve JSON and every binary format:
+
+| Attribute / feature | Effect |
+|---|---|
+| `[JsonPropertyName("n")]` | The member's name on the wire |
+| `[JsonPropertyOrder(n)]` | Write order |
+| `[JsonIgnore]` | Never written or read. `Condition = WhenWritingNull` / `WhenWritingDefault` skip only those values |
+| `[JsonInclude]` | Includes fields, and properties with non-public accessors |
+| `[JsonConstructor]` | The constructor to build with. Otherwise `new T()` when there is a public parameterless constructor (always for structs), else the only public constructor |
+| Constructor parameters | Bound to members by name, case-insensitively. A missing value takes the parameter's default |
+| `required` / `init` | Set in an object initializer |
+| `[JsonConverter(typeof(JsonStringEnumConverter))]` on an enum | Writes names. `[JsonStringEnumMemberName]` renames them. Other enums, `[Flags]` included, write their number |
+| `[JsonPolymorphic]` / `[JsonDerivedType]` | String or integer discriminators (default key `$type`). The discriminator can appear anywhere in the incoming map. A concrete base without one reads as itself |
+| `[JsonExtensionData]` | Skipped |
+
+On read, members the type doesn't have are skipped, and members missing from the data keep their defaults and initializers.
+
+## Supported types
+
+- **Built in:** every primitive, `decimal`, `char`, `string`, `byte[]`, `Guid`, `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Uri` and their nullable forms. Also enums and nullable enums.
+- **Sequences:** `T[]`, `List`, `IList`, `ICollection`, `IEnumerable`, `IReadOnlyList`, `IReadOnlyCollection`, `HashSet`, `ISet`, `IReadOnlySet`, `Queue`, `Collection`, `ObservableCollection`, `ReadOnlyCollection`.
+- **Dictionaries:** `Dictionary`, `IDictionary`, `IReadOnlyDictionary`, `SortedDictionary`, `ConcurrentDictionary`, `ReadOnlyDictionary`.
+- **Objects:** classes, structs, records and record structs, including nested, recursive, generic (closed) and polymorphic ones.
+
+## Errors
+
+| Exception | When |
+|---|---|
+| `Shiny.Serialization.CodecNotRegisteredException` | No codec was generated for the type: mark it `[ShinySerializable]` |
+| `Shiny.Serialization.SerializationFormatException` (a `FormatException`) | Malformed, truncated or trailing data, or an unknown polymorphic discriminator |
+| `NotSupportedException` | BSON only: a top-level value that isn't a document |
+
+## Diagnostics
+
+| ID | Severity | Meaning |
+|---|---|---|
+| `SBIN000` | Error | `[ShinySerializable]` is used, but no format package is referenced. Add one: the attribute only exists when a format package is present |
+| `SBIN001` | Error | A member's type can't be serialized: `object`, a pointer, `dynamic`, a multi-dimensional array, or a BCL generic with no codec (such as `Stack<T>` or immutable collections). Use a supported type, or mark the member `[JsonIgnore]` |
+| `SBIN002` | Error | No usable constructor: add a public parameterless constructor or mark one `[JsonConstructor]` |
+| `SBIN003` | Error | An open generic was registered: register a closed type such as `typeof(Page<Order>)` |
+| `SBIN004` | Error | The type isn't accessible to generated code (it's private, or nested in a private type) |
+| `SBIN005` | Warning | BSON: a dictionary key type has no string form, so no BSON codec is generated for that dictionary |
+
+<Aside type="tip">
+Mark the roots, not everything. `[ShinySerializable]` on the types you pass to `Serialize` at the top level is enough. And avoid reflection-based serializers (MessagePack-CSharp's dynamic resolvers, MongoDB.Bson class maps) in AOT apps: the generated codecs are the AOT-safe path.
+</Aside>
+
+## Choosing a format
+
+| | [CBOR](/serialization/cbor) | [MessagePack](/serialization/messagepack) | [BSON](/serialization/bson) |
+|---|---|---|---|
+| Best for | Standards-based interchange, IoT/COSE/WebAuthn ecosystems | The most compact payloads, RPC and caches, MessagePack-CSharp interop | MongoDB-shaped documents |
+| Standard | RFC 8949 | msgpack.org spec | bsonspec.org |
+| Content type | `application/cbor` | `application/vnd.msgpack` | `application/bson` |
+| Top-level value | anything | anything | a document only |
