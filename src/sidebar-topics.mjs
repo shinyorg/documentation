@@ -826,14 +826,16 @@ export const sidebarTopics = [
           { label: 'Getting Started', link: 'mauishell/', dateCreated: '2025-06-03', dateUpdated: '2025-06-03' },
           { label: 'Navigation', link: 'mauishell/navigation', dateCreated: '2026-02-25', dateUpdated: '2026-02-25' },
           { label: 'Navigation Interceptors', link: 'mauishell/interceptors', dateCreated: '2026-09-06', dateUpdated: '2026-09-06' },
-          { label: 'Observing Navigation', link: 'mauishell/observers', dateCreated: '2026-10-31', dateUpdated: '2026-10-31' },
-          { label: 'Dialogs', link: 'mauishell/dialogs', dateCreated: '2026-03-11', dateUpdated: '2026-03-11' },
-          { label: 'ViewModel Lifecycle', link: 'mauishell/lifecycle', dateCreated: '2026-02-25', dateUpdated: '2026-02-25' },
-          { label: 'Source Generation', link: 'mauishell/sourcegen', dateCreated: '2026-02-25', dateUpdated: '2026-02-25' },
+          { label: 'Observing Navigation', link: 'mauishell/observers', dateCreated: '2026-10-31', dateUpdated: '2026-12-27' },
+          { label: 'Dialogs', link: 'mauishell/dialogs', dateCreated: '2026-03-11', dateUpdated: '2026-12-27' },
+          { label: 'ViewModel Lifecycle', link: 'mauishell/lifecycle', dateCreated: '2026-02-25', dateUpdated: '2026-12-27' },
+          { label: 'Source Generation', link: 'mauishell/sourcegen', dateCreated: '2026-02-25', dateUpdated: '2026-12-27' },
           { label: 'App Links', link: 'mauishell/applinks', dateCreated: '2026-09-04', dateUpdated: '2026-09-04' },
           { label: 'App Shortcuts', link: 'mauishell/appshortcuts', dateCreated: '2026-09-04', dateUpdated: '2026-09-04' },
+          { label: 'Notification Taps', link: 'mauishell/notifications', dateCreated: '2026-12-27', dateUpdated: '2026-12-27' },
+          { label: 'Privacy Screen', link: 'mauishell/privacy', dateCreated: '2026-12-27', dateUpdated: '2026-12-27' },
           { label: 'AI Integration', link: 'mauishell/ai', dateCreated: '2026-04-26', dateUpdated: '2026-04-26' },
-          { label: 'Release Notes', link: 'mauishell/release-notes', dateCreated: '2026-03-04', dateUpdated: '2026-03-04' }
+          { label: 'Release Notes', link: 'mauishell/release-notes', dateCreated: '2026-03-04', dateUpdated: '2026-12-27' }
         ]
       },
       {

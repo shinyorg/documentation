@@ -5,6 +5,50 @@ description: Lifecycle interfaces for page appearing, navigation confirmation, n
 
 Shiny Shell provides lifecycle management for your ViewModels by implementing simple interfaces. These work similarly to [Prism Library](https://prismlibrary.com) — implement the interface and the behavior is automatic.
 
+## IPageInitialize
+
+The hook for "load my data". `OnAppearing` is synchronous and fires every time the page comes back
+into view — returning from a pushed page, switching back to a tab. `OnInitialize` is asynchronous and
+runs **once per ViewModel instance**.
+
+```csharp
+[ShellMap<OrderPage>]
+public partial class OrderViewModel(IOrderService orders) : ObservableObject, IPageInitialize
+{
+    [ShellProperty] public int OrderId { get; set; }
+    [ObservableProperty] Order? order;
+    [ObservableProperty] bool isBusy;
+
+    public async Task OnInitialize(CancellationToken cancellationToken)
+    {
+        this.IsBusy = true;
+        try
+        {
+            this.Order = await orders.Get(this.OrderId, cancellationToken);
+        }
+        finally
+        {
+            this.IsBusy = false;
+        }
+    }
+}
+```
+
+| | |
+|:--|:--|
+| When | The first time the page appears — after the ViewModel is bound and its `[ShellProperty]` values are set, immediately before the first `OnAppearing` |
+| How often | Once per ViewModel instance. Coming back to the page does not run it again |
+| Cancellation | The token is cancelled when the page leaves the navigation stack before the load finishes, just before the ViewModel is disposed. Not logged — it is expected |
+| Re-used instances | A load that was cancelled runs again the next time the same instance (a singleton, a pinned ViewModel) is shown. One that completed, or threw, does not |
+| Errors | Logged, never rethrown — navigation does not wait for the load, so there is nobody to throw to |
+| Dialogs | Runs for [ViewModel dialogs](/mauishell/dialogs#viewmodel-dialogs) under every presenter (modal page, popup, overlay), before the dialog's first `OnAppearing`; cancelled when the dialog closes |
+
+:::note
+Only a page's **own** ViewModel is initialized. A page with no ViewModel inherits its parent's
+BindingContext (the Shell's, a `TabbedPage`'s); that ViewModel belongs to the parent, so the child
+page neither starts its load nor cancels or disposes it when it leaves.
+:::
+
 ## IPageLifecycleAware
 
 Notifies your ViewModel when the page becomes visible or hidden.
@@ -59,6 +103,26 @@ screen shortcuts) does not consult it, and never has. It is asked before the
 [navigation interceptors](/mauishell/interceptors), which is where an app-wide rule — or one that
 must also cover programmatic navigation — belongs.
 :::
+
+### Android back gestures
+
+`CanNavigate` is asked for the Android back button and the back **gesture** alike, including Android
+13+ predictive back. MAUI 11 routes the gesture to Shell whenever there is something in the app to go
+back to — a pushed page, an open modal, an open flyout — and Shiny asks the guard while Shell waits.
+
+At a tab's **root page** there is nothing to go back to, so Android handles the gesture itself (with
+its back-to-home animation) and the app goes to the background without asking — just as the hardware
+back button always did there. To ask at the root as well, override `OnBackButtonPressed` on that
+page; MAUI then takes the gesture:
+
+```csharp
+protected override bool OnBackButtonPressed()
+{
+    // true = handled here and the app stays; decide asynchronously, then leave yourself
+    _ = this.ConfirmExit();
+    return true;
+}
+```
 
 ## INavigationAware
 

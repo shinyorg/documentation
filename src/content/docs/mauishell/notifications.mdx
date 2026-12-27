@@ -1,0 +1,93 @@
+---
+title: Shell | Notification Taps
+description: Navigate to the right page when the user taps a push or local notification, cold start included
+---
+
+A tapped push or local notification should land the user on the page it is about — including when the
+tap is what launched the app. `INotificationNavigator` does that from the notification's payload. It
+is always registered and library neutral: call it from whatever owns the tap.
+
+```csharp
+// Shiny.Push
+public class MyPushDelegate(INotificationNavigator navigator) : IPushDelegate
+{
+    public Task OnEntry(PushNotification notification) => navigator.Handle(notification.Data);
+}
+
+// Shiny.Notifications
+public class MyNotificationDelegate(INotificationNavigator navigator) : INotificationDelegate
+{
+    public Task OnEntry(NotificationResponse response) => navigator.Handle(response.Notification.Payload);
+}
+```
+
+## Where to go
+
+The payload says where to go in one of two ways.
+
+| Payload | Example | Resolved through |
+|:--------|:--------|:-----------------|
+| `link` | `{ "link": "product/42?tab=reviews" }` or a full `myapp://` / `https://` URL | The [App Links](/mauishell/applinks) templates, exactly like an inbound deep link |
+| `route` + values | `{ "route": "order", "orderId": "42", "tab": "lines" }` | The route name; every other key is matched to a `[ShellProperty]` by name (case-insensitive) and converted by the binder the generator emits for each route |
+
+```csharp
+[ShellMap<OrderPage>("order")]
+public partial class OrderViewModel : ObservableObject
+{
+    [ShellProperty] public int OrderId { get; set; }                 // "42" -> 42
+    [ShellProperty(required: false)] public string? Tab { get; set; }
+}
+```
+
+A `route` may be spelled `order`, `/order` or as its Shell path `//main/order` — only the last segment
+is used. When a payload has both keys, `link` wins.
+
+## Behavior
+
+- **Cold start** — a tap that launches the app is held until the first page appears, then navigated,
+  pushed onto `AppLinkOptions.DefaultRoot` when that is set (`UseAppLinks(o => o.DefaultRoot = "//home")`
+  — it applies even with no link templates declared). A second tap before the app is up replaces the
+  first. `Handle` is safe to call from any thread.
+- **Push or reset** follows the route's declaration, as for app links: a `ShellContent` route
+  (`registerRoute: false`) is selected, a registered route is pushed.
+- **Interceptors and observers** see it like any other navigation, with `NavigationSource.Notification`.
+- The same tap delivered twice (some platforms do) navigates once.
+
+`Handle` returns an `AppLinkResult`:
+
+| Result | When |
+|:-------|:-----|
+| `Navigated` | It navigated (or queued the cold-start tap) |
+| `Blocked` | An interceptor refused the navigation |
+| `Unhandled` | No `link` or `route` key, an unknown route or link, or a required value missing or unconvertible |
+
+`CanHandle(payload)` answers the same question without navigating.
+
+## Configuring
+
+Change the payload keys:
+
+```csharp
+builder.UseShinyShell(x => x
+    .AddGeneratedMaps()
+    .UseNotificationNavigation(o =>
+    {
+        o.LinkKey = "url";
+        o.RouteKey = "screen";
+    })
+);
+```
+
+Routes mapped by hand with `Add<TPage, TViewModel>()` get no generated binder. Register one, or the
+route is navigated without its values:
+
+```csharp
+x.AddRouteBinder<OrderViewModel>((vm, values) =>
+{
+    if (!values.TryGetValue("orderId", out var id) || !int.TryParse(id, out var orderId))
+        return false; // Unhandled
+
+    vm.OrderId = orderId;
+    return true;
+});
+```
