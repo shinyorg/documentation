@@ -41,9 +41,15 @@ await notifications.Send(new Notification
 | `Id` | `int` | Unique notification ID |
 | `Title` | `string?` | Notification title |
 | `Message` | `string?` | Notification body (required) |
+| `Subtitle` | `string?` | A secondary line ([Subtitle](#subtitle)) |
 | `Channel` | `string?` | Channel identifier |
 | `Payload` | `IDictionary<string, string>` | Custom key/value data |
-| `ImageUri` | `string?` | Image to show: an https URL, a `file://` URI or a local path ([Images](#images)) |
+| `ImageUri` | `string?` | Image to show: an https URL, a `file://` URI, a local path or `resource://<name>` ([Images](#images)) |
+| `ImageData` | `byte[]?` | Image bytes, used when `ImageUri` isn't set. Not persisted ([Images](#images)) |
+| `Silent` | `bool` | In the list only - no sound, vibration or banner ([Presentation](#presentation-and-silent-notifications)) |
+| `Presentation` | `NotificationPresentation?` | How it is shown; wins over `Silent` ([Presentation](#presentation-and-silent-notifications)) |
+| `Sound` | `string?` | A sound for this notification only ([Sound](#per-notification-sound)) |
+| `ExpiresAfter` | `TimeSpan?` | Removed from the list this long after it is shown ([Expiry](#expiry)) |
 | `BadgeCount` | `int?` | App icon badge number |
 | `Thread` | `string?` | Thread ID for grouping ([Grouping](#grouping-and-android-group-summaries)) |
 | `ScheduleDate` | `DateTimeOffset?` | When to display |
@@ -53,6 +59,73 @@ await notifications.Send(new Notification
 | `ConversationId` | `string?` | The conversation the message belongs to - defaults to `Sender.Id` |
 | `ConversationTitle` | `string?` | A group conversation's name |
 | `Recipients` | `IReadOnlyList<NotificationPerson>?` | The other members of a group conversation |
+
+## Subtitle
+
+`Subtitle` adds a secondary line. It used to be `AppleNotification.Subtitle` and now lives on `Notification`, so it
+works everywhere (existing source compiles unchanged).
+
+| Platform | Shown as |
+|---|---|
+| iOS / Mac Catalyst / macOS | The subtitle |
+| Android | The sub-text (`SetSubText`) |
+| Windows | The second text line of the toast (the message moves to the third) |
+| Linux | Appended to the body after a blank line |
+
+## Presentation and Silent Notifications
+
+`Presentation` is a `NotificationPresentation` flags value: `Banner`, `List`, `Sound`, `Badge`, `Default` (all four) or
+`Hidden`. It is the proposal handed to
+[`INotificationDelegate.OnPresenting`](/client/notifications/#delegate-events), which has the final say. `Silent = true`
+is shorthand for `List | Badge`; when `Presentation` is set it wins. Leave both alone and the platform default applies
+(on Apple, `IosConfiguration.PresentationOptions`).
+
+```csharp
+await notifications.Send(new Notification
+{
+    Title = "Sync complete",
+    Message = "42 items updated",
+    Silent = true                                  // into the list, nothing else
+});
+
+await notifications.Send(new Notification
+{
+    Title = "Download ready",
+    Message = "video.mp4",
+    Presentation = NotificationPresentation.List | NotificationPresentation.Sound   // sound, but no banner
+});
+```
+
+| Platform | No `Sound` | No `Banner` | `Hidden` |
+|---|---|---|---|
+| Android | Silent (`SetSilent`) | Silent - no heads-up | Not posted |
+| iOS / Mac Catalyst / macOS | No sound | Passive interruption level (unless `AppleNotification.InterruptionLevel` is set) | Not shown; foreground only for `OnPresenting` |
+| Windows | `<audio silent="true"/>` | `SuppressPopup` - straight to the action center | Not shown (neither `Banner` nor `List`) |
+| Linux | `suppress-sound` hint | Low urgency - a popup can't be suppressed | Not sent |
+
+Without `Badge` on Apple, `BadgeCount` is not applied. `OnReceived` still runs for a hidden notification.
+
+## Per-notification Sound
+
+`Sound` overrides the channel's sound for one notification:
+
+| Platform | Value |
+|---|---|
+| iOS / Mac Catalyst / macOS | A sound file in the app bundle or `Library/Sounds` (the critical variant when the notification is critical and critical alerts are authorized) |
+| Windows | An `ms-appx:///` or `ms-winsoundevent:` source |
+| Linux | A sound file path (`sound-file` hint) or a themed sound name (`sound-name`) |
+| Android | **Ignored** (logged). Since Android 8 the channel owns the sound - use a channel per sound |
+
+## Expiry
+
+`ExpiresAfter` removes the notification from the list this long after it is shown:
+
+| Platform | How |
+|---|---|
+| Android | `SetTimeoutAfter` - not reported as a dismissal |
+| Windows | The toast's `ExpirationTime` (immediate, scheduled and every repeat occurrence) |
+| Linux | The `expire_timeout` |
+| iOS / Mac Catalyst / macOS | **Best effort.** Apple has no expiring notification, so Shiny removes it when the app is next active after it expired, plus a timer while the app is running. A notification can stay on screen past its expiry if the app isn't opened |
 
 ## Images
 
@@ -68,7 +141,28 @@ await notificationManager.Send(new Notification
 });
 ```
 
-`ImageUri` takes an http(s) URL, a `file://` URI or a local file path. The image is downloaded or copied into the app's
+`ImageUri` takes an http(s) URL, a `file://` URI, a local file path, or `resource://<name>` for an image shipped with the
+app. To pass the image as bytes (JPEG, PNG, GIF, HEIC), set `ImageData` instead - it is used when `ImageUri` is not set.
+`ImageData` is never persisted with a scheduled notification; the file Shiny writes from it is.
+
+```csharp
+await notificationManager.Send(new Notification
+{
+    Title = "Chart ready",
+    Message = "Weekly totals",
+    ImageData = await File.ReadAllBytesAsync(chartPath)
+});
+```
+
+| `resource://<name>` on | Reads |
+|---|---|
+| Android | A drawable resource |
+| iOS / Mac Catalyst | A bundle or asset catalog image (`UIImage.FromBundle`) |
+| macOS | `NSImage.ImageNamed` |
+| Windows | The file at `AppContext.BaseDirectory/<name>` |
+| Linux | Not supported - logged, and the notification is sent without the image |
+
+The image is downloaded or copied into the app's
 own storage when `Send` runs, so a scheduled, repeating or geofence notification needs no network when it fires. It
 shows the image as it was at send time. Your source file is never moved or changed.
 
@@ -77,7 +171,7 @@ shows the image as it was at send time. Your source file is never moved or chang
 | iOS / Mac Catalyst / macOS | An attachment: a thumbnail that expands when long-pressed (JPEG, PNG, GIF, HEIC, up to 10 MB) |
 | Android | A big picture with the image as the large icon. This takes the place of `UseBigTextStyle` |
 | Windows | The toast's hero image |
-| Linux | Ignored |
+| Linux | The `image-path` hint (a cached copy of the file) |
 
 If the image can't be read (a missing file, an HTTP error, an unrecognized type, more than 10 MB), a warning is logged
 and the notification is sent without it. `Send` never fails because of the image. For an image that needs
@@ -232,17 +326,49 @@ foreach (var notification in pending)
 var notification = await notifications.GetNotification(1);
 ```
 
+## Delivered Notifications
+
+`GetDeliveredNotifications()` returns what is in the notification list right now, each as a `DeliveredNotification`
+(the `Notification` plus `DeliveredAt`).
+
+```csharp
+var delivered = await notifications.GetDeliveredNotifications();
+foreach (var d in delivered)
+    Console.WriteLine($"{d.Notification.Id} {d.Notification.Title} at {d.DeliveredAt}");
+```
+
+Notifications another library posted (a push, for example) are included with only `Id`, `Title`, `Message` and
+`Channel`.
+
+| Platform | Source |
+|---|---|
+| Android | The active notifications, joined with what Shiny recorded when it posted them (the group summary is excluded) |
+| iOS / Mac Catalyst / macOS | The notification center |
+| Windows | The action center history (group `shiny`) joined with Shiny's records; a repeat occurrence without a record reports its `ScheduleDate` |
+| Linux | Only notifications this process showed (the daemon has no list) |
+
 ## Cancelling Notifications
 
 ```csharp
-// Cancel a specific notification
+// Cancel a specific notification (displayed and pending)
 await notifications.Cancel(1);
+
+// Cancel one notification within a scope
+await notifications.Cancel(1, CancelScope.DisplayedOnly); // off the list - a repeating schedule carries on
+await notifications.Cancel(1, CancelScope.Pending);       // stop the schedule - leave it on screen
 
 // Cancel by scope
 await notifications.Cancel(CancelScope.All);            // Everything
 await notifications.Cancel(CancelScope.DisplayedOnly);   // Only displayed notifications
 await notifications.Cancel(CancelScope.Pending);          // Only pending (scheduled/triggered)
+
+// Helpers
+await notifications.Cancel(new[] { 1, 2, 3 });                                          // several ids (scope defaults to All)
+var count = await notifications.Cancel(n => n.Channel == "chat", CancelScope.DisplayedOnly); // by predicate
 ```
+
+The predicate helper looks at the pending and/or delivered notifications (depending on the scope), cancels every
+match and returns how many distinct notifications it cancelled.
 
 ## Badge Management
 

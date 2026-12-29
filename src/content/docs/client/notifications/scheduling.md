@@ -81,12 +81,92 @@ await notifications.Send(new Notification
 - **Windows:** there is no repeating toast, so Shiny schedules the next 30 occurrences and tops them up each time the app starts - a short `Interval` runs out if the app is not opened.
 
 :::note[Linux]
-Linux has no OS-level scheduler, so repeating notifications fire from an in-process timer that checks every 30 seconds while the host is running - expect up to ~30 seconds of lateness. An `Interval` repeats every interval from the moment you call `Send`. `TimeOfDay` is local time and fires today if that time is still ahead, otherwise on the next day (or the next matching `DayOfWeek`).
+Linux has no OS-level scheduler, so repeating notifications fire from an in-process timer that checks every 30 seconds while the host is running - expect up to ~30 seconds of lateness. An `Interval` repeats every interval from the moment you call `Send` (or from `StartAt`). `TimeOfDay` is local time and fires today if that time is still ahead, otherwise on the next day (or the next matching `DayOfWeek`).
+:::
+
+### Monthly and Yearly
+
+With `TimeOfDay`, set `DayOfMonth` (1-31) for a monthly repeat, and add `Month` (1-12) for a yearly one.
+
+```csharp
+// The 1st of every month at 9:00 AM
+RepeatInterval = new IntervalTrigger
+{
+    DayOfMonth = 1,
+    TimeOfDay = new TimeSpan(9, 0, 0)
+}
+
+// Every April 15 at 8:00 AM
+RepeatInterval = new IntervalTrigger
+{
+    Month = 4,
+    DayOfMonth = 15,
+    TimeOfDay = new TimeSpan(8, 0, 0)
+}
+```
+
+Months without that day are skipped (a `DayOfMonth = 31` rule fires seven times a year), as iOS and cron do.
+`DayOfMonth` requires `TimeOfDay` and can't be combined with `DayOfWeek` or `Interval`; `Month` requires `DayOfMonth`,
+and a month that never has the day (February 30) is rejected.
+
+### StartAt and EndAt
+
+`StartAt` and `EndAt` bound any repeat:
+
+```csharp
+// Every 8 hours, starting tomorrow at 6:00 AM, for two weeks
+var start = DateTimeOffset.Now.Date.AddDays(1).AddHours(6);
+RepeatInterval = new IntervalTrigger
+{
+    Interval = TimeSpan.FromHours(8),
+    StartAt = start,
+    EndAt = start.AddDays(14)
+}
+```
+
+- With `Interval`, `StartAt` is the first fire, and every later one is a whole number of intervals after it - a late
+  wake-up doesn't shift the rest. Without it, the interval counts from `Send`.
+- With a time-of-day rule (daily, weekly, monthly, yearly), nothing fires before `StartAt`.
+- Nothing fires after `EndAt`. Once the last occurrence has fired, the notification is no longer pending.
+- `EndAt` must be in the future and after `StartAt`.
+
+`IntervalTrigger.GetNextOccurrence()` returns the next fire time, or `null` once the trigger is finished.
+`CalculateNextAlarm()` still exists but throws after `EndAt`, so prefer `GetNextOccurrence()`.
+
+### Occurrence Expansion
+
+Each platform repeats what it can natively and schedules the rest one occurrence at a time:
+
+| Platform | Monthly / yearly | `StartAt` / `EndAt` |
+|---|---|---|
+| Android | Next alarm computed each time it fires | Same |
+| iOS / Mac Catalyst / macOS | Native repeating calendar trigger when open-ended | **Occurrence expansion** (below) |
+| Windows | Within the 30 occurrences scheduled ahead | Same |
+| Linux | In-process timer | Same |
+
+On Apple platforms a trigger with `EndAt`, an `Interval` anchored with `StartAt`, or a calendar rule with a future
+`StartAt` can't be expressed as one repeating request. Shiny schedules the next occurrences as individual requests -
+`MaxExpandedOccurrences` of them, 16 by default - and tops them up when the app starts, becomes active, receives a
+notification in the foreground or the user taps one. `GetPendingNotifications` still shows one entry per notification.
+
+:::caution[Expanded repeats stop if the app is never opened]
+The top-up needs the app to run. If the user never opens it, an expanded repeat stops after the occurrences already
+scheduled. iOS also allows only **64 pending requests per app**, counted across every notification - Shiny logs a
+warning when it has to schedule fewer. Raise or lower the look-ahead with the configuration:
+
+```csharp
+#if IOS || MACCATALYST
+services.AddNotifications<MyNotificationDelegate>(new IosConfiguration { MaxExpandedOccurrences = 32 });
+#elif MACOS
+services.AddSingleton(new MacConfiguration { MaxExpandedOccurrences = 32 });   // before AddNotifications
+services.AddNotifications<MyNotificationDelegate>();
+#endif
+```
 :::
 
 ## Geofence Notifications
 
-Trigger a notification when the user enters a geographic area. Requires `AccessRequestFlags.LocationAware`. Geofence notifications work on iOS and Android only - Mac Catalyst, macOS and Windows have no location trigger, so `Send` throws `NotSupportedException` there.
+Trigger a notification when the user enters or leaves a geographic area. Requires `AccessRequestFlags.LocationAware`. Geofence notifications work on iOS and Android only - Mac Catalyst, macOS and Windows have no location trigger, so `Send` throws `NotSupportedException` there.
 
 ```csharp
 // First, request location-aware access
@@ -106,6 +186,28 @@ await notifications.Send(new Notification
     }
 });
 ```
+
+### Exit and Expiry
+
+```csharp
+Geofence = new GeofenceTrigger
+{
+    Center = new Position(43.6532, -79.3832),
+    Radius = Distance.FromMeters(200),
+    NotifyOnEntry = false,                        // default true
+    NotifyOnExit = true,                          // default false
+    ExpiresAt = DateTimeOffset.Now.AddDays(7),    // stop watching after a week
+    Repeat = true
+}
+```
+
+At least one of `NotifyOnEntry` / `NotifyOnExit` must be set, and `ExpiresAt` must be in the future - `Send` throws
+otherwise.
+
+| | Android | iOS |
+|---|---|---|
+| `NotifyOnExit` | Fires on leaving the region | `CLCircularRegion.NotifyOnExit` |
+| `ExpiresAt` | Monitoring stops; checked when the geofence fires and at start / boot, so an expired trigger never shows | **Best effort**: iOS has no expiring location trigger, so it is removed the next time the app is active and can still fire until then |
 
 ## iOS Time Sensitive Notifications
 
@@ -159,3 +261,34 @@ Do **not** cap `SCHEDULE_EXACT_ALARM` with `android:maxSdkVersion="32"` *unless*
 :::note
 `USE_EXACT_ALARM` is restricted by Google Play to apps whose core function is alarms, timers, or calendar reminders. If your app does not qualify, use the first (uncapped `SCHEDULE_EXACT_ALARM`) setup and rely on the `TimeSensitivity` settings prompt or the inexact fallback.
 :::
+
+### Alarm Modes
+
+`AndroidNotification.AlarmMode` picks the `AlarmManager` call for a scheduled or repeating notification:
+
+| `AndroidAlarmMode` | `AlarmManager` | Exact alarm access |
+|---|---|---|
+| `Auto` (default) | `setExactAndAllowWhileIdle` when granted, otherwise `setAndAllowWhileIdle` (the behavior above) | Optional |
+| `Inexact` | `set` - batched, deferred while the device dozes | No |
+| `InexactAllowWhileIdle` | `setAndAllowWhileIdle` | No |
+| `Exact` | `setExact` - deferred while dozing | Yes |
+| `ExactAllowWhileIdle` | `setExactAndAllowWhileIdle` | Yes |
+| `AlarmClock` | `setAlarmClock` - a user-visible alarm in the status bar and lock screen, exempt from doze | Yes |
+
+An exact mode without exact alarm access falls back to `Auto`, with a warning. `WakeDevice` (default `true`) uses
+`RTC_WAKEUP`; `false` uses `RTC` and waits for the device to wake. `MaxDeliveryDelay` drops a notification whose alarm
+fires later than its schedule date plus that delay (the device was off, dozing or force-stopped) - logged, and a
+repeating one moves to its next occurrence.
+
+```csharp
+#if ANDROID
+await notifications.Send(new AndroidNotification
+{
+    Title = "Wake up",
+    Message = "07:00",
+    ScheduleDate = tomorrowAt7,
+    AlarmMode = AndroidAlarmMode.AlarmClock,
+    MaxDeliveryDelay = TimeSpan.FromMinutes(10)
+});
+#endif
+```

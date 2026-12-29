@@ -28,6 +28,11 @@ Local notifications allow your app to alert users even when the app is not in th
 | Time-sensitive flag | iOS 15+ | macOS 12+ | N/A | N/A | N/A |
 | Communication notifications ([Sender](/client/notifications/sending/#communication-notifications)) | iOS 15+ | macOS 12+ | MessagingStyle + conversation shortcut | N/A | N/A |
 | Automatic group summary ([Thread](/client/notifications/sending/#grouping-and-android-group-summaries)) | OS groups | OS groups | Full | N/A | N/A |
+| Tap / action handling (`OnEntry`) | Full | Full | Full | **None** | Full (no text reply) |
+| [`LaunchResponse`](#launch-response) | Heuristic | Heuristic | Full | Always `null` | Always `null` |
+| [Delivered list](/client/notifications/sending/#delivered-notifications) | Full | Full | Full | Action center history | This process only |
+| Monthly / yearly repeats, `StartAt` / `EndAt` | Native or expanded | Native or expanded | Full | 30 ahead | Full (in-process) |
+| Geofence exit / expiry | Exit full, expiry best effort | N/A | Full | N/A | N/A |
 
 :::note[Linux]
 Linux notifications are delivered via the freedesktop `org.freedesktop.Notifications` D-Bus service (the same one used by GNOME, KDE, etc.). Scheduled notifications are tracked in-process only — the host process must be running for them to fire, since there is no OS-level scheduler equivalent to iOS/Android/Windows.
@@ -60,8 +65,47 @@ var access = await notifications.RequestAccess(
 | Flag | Description |
 |------|-------------|
 | `Notification` | Basic notification permission |
-| `TimeSensitivity` | iOS Time Sensitive notifications |
+| `TimeSensitivity` | iOS Time Sensitive notifications; Android exact alarm access |
 | `LocationAware` | Required for geofence-triggered notifications |
+| `FullScreenIntent` | Android 14+: opens the full-screen intent settings screen. The app must declare `USE_FULL_SCREEN_INTENT` ([full-screen intents](/client/notifications/platform/#full-screen-intents)) |
+| `DoNotDisturbAccess` | Android: opens the Do Not Disturb access screen. The app must declare `ACCESS_NOTIFICATION_POLICY` |
+
+`All` is `Notification | LocationAware | TimeSensitivity`. `FullScreenIntent` and `DoNotDisturbAccess` open settings
+screens rather than prompts, so they are only requested when you name them. Shiny never adds their permissions to your
+manifest. On Android, `GetCurrentAccess` returns `Restricted` when one of them was asked for and isn't granted.
+
+### Access status and settings
+
+`GetAccessStatus()` returns a `NotificationAccessStatus` with every permission the platform knows about, without
+prompting. A field is `null` where the platform has no such permission.
+
+```csharp
+var status = await notifications.GetAccessStatus();
+if (status.State != AccessState.Available || status.BlockedChannels?.Contains("alarms") == true)
+    await notifications.OpenSettings("alarms");
+```
+
+| Field | Platform |
+|---|---|
+| `State` | All (what `GetCurrentAccess` returns) |
+| `Alert`, `Sound`, `Badge`, `Provisional`, `CriticalAlert`, `TimeSensitive` | iOS, Mac Catalyst, macOS |
+| `CarPlay` | iOS |
+| `ExactAlarms` | Android 12+ (`true` below) |
+| `FullScreenIntent` | Android 14+ (`true` below) |
+| `DoNotDisturbAccess` | Android |
+| `BlockedChannels` | Android: Shiny ids of the channels the user turned off |
+
+Windows and Linux report `State` only.
+
+`OpenSettings(channelId)` opens the system notification settings and returns `true` when it could:
+
+| Platform | Opens |
+|---|---|
+| Android | The channel's settings when `channelId` is given, otherwise the app's notification settings |
+| iOS 15.4+ / Mac Catalyst | The app's notification settings (older iOS: the app's settings) |
+| macOS | The Notifications settings pane |
+| Windows | `ms-settings:notifications` (`channelId` ignored) |
+| Linux | Nothing - returns `false` |
 
 ## Handling Notification Taps
 
@@ -87,7 +131,66 @@ public class MyNotificationDelegate : INotificationDelegate
 }
 ```
 
-On Linux, `OnEntry` is raised for a body click (`ActionIdentifier` is `null`) and for action buttons; text replies are not supported there. Windows does not deliver toast taps or actions to `OnEntry`.
+On Linux, `OnEntry` is raised for a body click (`ActionIdentifier` is `null`) and for action buttons; text replies are not supported there. Windows does not deliver toast taps or actions to `OnEntry` - there is no toast activation handling on Windows.
+
+## Delegate Events
+
+Every `INotificationDelegate` member except `OnEntry` has a default implementation, so override only the ones you need.
+
+```csharp
+public class MyNotificationDelegate : INotificationDelegate
+{
+    public Task OnEntry(NotificationResponse response) => Task.CompletedTask;
+
+    // A notification was delivered - also when OnPresenting hid it
+    public Task OnReceived(Notification notification) => Task.CompletedTask;
+
+    // The user swiped it away or cleared all - never routed to OnEntry
+    public Task OnDismissed(Notification notification) => Task.CompletedTask;
+
+    // Decide how it is shown; return Hidden to skip showing it
+    public ValueTask<NotificationPresentation> OnPresenting(Notification notification, NotificationPresentation proposed)
+    {
+        if (notification.Channel == "chat" && ChatPage.IsVisible)
+            return ValueTask.FromResult(NotificationPresentation.Hidden);
+
+        return ValueTask.FromResult(proposed);
+    }
+
+    // The user blocked or allowed notifications (or an Android channel) in the system settings
+    public Task OnAccessChanged(AccessState state) => Task.CompletedTask;
+}
+```
+
+| Event | Android | iOS / Mac Catalyst / macOS | Windows | Linux |
+|---|---|---|---|---|
+| `OnReceived` | Always, also in the background (inside a broadcast receiver - keep it short) | Only while the app is running - the OS shows background deliveries without telling the app | Immediate sends only | After the daemon shows it |
+| `OnPresenting` | Every notification | Foreground only | Immediate sends only | Immediate and in-process scheduled |
+| `OnDismissed` | Always (a removal by `ExpiresAfter` is not a dismissal) | Through the category's custom dismiss action, which Shiny sets on every channel | Toasts shown by the running process | When the daemon reports a user dismissal |
+| `OnAccessChanged` | System broadcast (Android 9+) and app foreground; also when the set of blocked channels changes | When the app becomes active | Once, at app start | Never |
+
+`OnPresenting` is proposed the notification's own [`Presentation`](/client/notifications/sending/#presentation-and-silent-notifications),
+`List | Badge` when it is `Silent`, or the platform default (on Apple, the configured `PresentationOptions`). Scheduled
+toasts on Windows get no callbacks at all. `OnAccessChanged` compares against the last state Shiny saw, so the first
+check after install only records it.
+
+## Launch Response
+
+`LaunchResponse` is the notification tap (or action) that started the process, or `null`. Read it at startup to route
+straight to the right page instead of flashing the home page first - `OnEntry` still runs as usual.
+
+```csharp
+var launch = notifications.LaunchResponse;
+if (launch != null && launch.Notification.Payload.TryGetValue("orderId", out var orderId))
+    await navigator.GoTo($"orders/{orderId}");
+```
+
+| Platform | Behavior |
+|---|---|
+| Android | Set from the intent that created the first activity (not from a later `OnNewIntent` or from history) |
+| iOS / Mac Catalyst / macOS | **A heuristic**: the first tap or action response that arrives before the app first becomes active, or within 5 seconds of it. A foreground banner tap in the first 5 seconds after an ordinary launch can be mistaken for a launch response |
+| Windows | Always `null` - Windows has no toast tap handling |
+| Linux | Always `null` |
 
 ## Registration
 
