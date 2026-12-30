@@ -121,6 +121,7 @@ export const sidebarTopics = [
                 { label: 'Resiliency', link: 'mediator/middleware/resilience', dateCreated: '2024-06-26', dateUpdated: '2024-06-26' },
                 { label: 'Offline', link: 'mediator/middleware/offline', dateCreated: '2024-06-26', dateUpdated: '2024-06-26' },
                 { label: 'Performance Logging', link: 'mediator/middleware/performancelogging', dateCreated: '2024-06-26', dateUpdated: '2024-06-26' },
+                { label: 'Telemetry', link: 'mediator/middleware/telemetry', dateCreated: '2026-12-30', dateUpdated: '2026-12-30' },
                 { label: 'Main Thread', link: 'mediator/middleware/mainthread', dateCreated: '2024-06-26', dateUpdated: '2024-06-26' },
                 { label: 'Replay', link: 'mediator/middleware/replay', dateCreated: '2024-06-26', dateUpdated: '2024-06-26' },
                 { label: 'Refresh Timer', link: 'mediator/middleware/refresh', dateCreated: '2024-06-26', dateUpdated: '2024-06-26' },

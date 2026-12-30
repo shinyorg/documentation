@@ -1,0 +1,121 @@
+---
+title: Telemetry
+---
+import NugetBadge from '/src/components/NugetBadge.tsx';
+
+:::note
+Telemetry middleware is applied to [Requests](/mediator/requests), [Commands](/mediator/commands), [Events](/mediator/events) and [Streams](/mediator/streams)
+:::
+
+The telemetry middleware records **metrics** and **traces** for every mediator execution with the in-box .NET diagnostics APIs:
+a `System.Diagnostics.Metrics.Meter` created through `IMeterFactory` (`Microsoft.Extensions.Diagnostics`), and spans on the mediator's
+`ActivitySource`. Nothing else to install: it ships in the core `Shiny.Mediator` package, and it works with OpenTelemetry, .NET Aspire,
+`dotnet-counters`, or any `MeterListener` / `ActivityListener`. It is trim and Native AOT safe.
+
+<NugetBadge name="Shiny.Mediator" />
+
+## Setup
+
+```csharp
+services.AddShinyMediator(cfg => cfg.AddTelemetry());
+```
+
+`AddTelemetry()` registers `IMeterFactory` (`services.AddMetrics()`) if your host hasn't already. Then subscribe to the meter and the activity
+source. Both are named `shiny.mediator`:
+
+```csharp
+builder.Services
+    .AddOpenTelemetry()
+    .WithMetrics(metrics => metrics.AddMeter(MediatorTelemetry.MeterName))
+    .WithTracing(tracing => tracing.AddSource(MediatorActivitySource.Name));
+```
+
+The middleware runs first in the pipeline (`[MiddlewareOrder(-1000)]`), so a measurement covers every other middleware and the handler.
+
+## Metrics
+
+Durations are in seconds, following the OpenTelemetry semantic conventions, with the same bucket boundaries as `http.server.request.duration`.
+
+| Instrument | Type | Unit | Description |
+|------------|------|------|-------------|
+| `shiny.mediator.request.duration` | Histogram | `s` | Duration of request executions |
+| `shiny.mediator.request.executions` | Counter | `{execution}` | Request executions |
+| `shiny.mediator.request.failures` | Counter | `{execution}` | Request executions that threw |
+| `shiny.mediator.command.duration` / `.executions` / `.failures` | | | The same, for commands |
+| `shiny.mediator.event.duration` / `.executions` / `.failures` | | | The same, for event handlers - an event with three handlers records three measurements |
+| `shiny.mediator.stream.duration` / `.executions` / `.failures` | | | The same, for stream requests - from the first `MoveNextAsync` until the stream ends, throws, or the consumer stops |
+| `shiny.mediator.stream.items` | Counter | `{item}` | Items yielded by stream requests |
+
+Every measurement is tagged with:
+
+| Tag | Value |
+|-----|-------|
+| `shiny.mediator.contract` | Full type name of the contract, e.g. `MyApp.Contracts.GetUserRequest` |
+| `shiny.mediator.handler` | Full type name of the handler that ran it |
+| `error.type` | Full type name of the exception, only when the execution threw |
+
+Contract and handler names come from your own types, so the tag cardinality stays bounded.
+
+## Traces
+
+Each execution gets a span named `{operation} {Contract}`, e.g. `request GetUserRequest`, `command SaveUserCommand`, `event UserChanged` or
+`stream TickerRequest`, with these tags:
+
+| Tag | Value |
+|-----|-------|
+| `shiny.mediator.operation` | `request`, `command`, `event` or `stream` |
+| `shiny.mediator.contract` | Full type name of the contract |
+| `shiny.mediator.handler` | Full type name of the handler |
+| `shiny.mediator.context_id` | `IMediatorContext.Id` of the execution |
+| `error.type` | Full type name of the exception, when it threw |
+
+When a handler throws, the exception is added to the span as an `exception` event and the status is set to `Error` with the exception message.
+
+`IMediator` already starts an activity on `shiny.mediator` for every `Request`, `Send` and `Publish`, so the middleware doesn't add a second
+span for the same call: it names and tags that one. A nested call made through the context (`context.Request(...)`, `context.Send(...)`) gets a
+child span of the call that made it, and each event handler gets its own span under the publish span:
+
+```text
+Publish                              <- IMediator.Publish
+├── event UserChanged   (handler A)
+└── event UserChanged   (handler B)
+    └── command SendEmailCommand     <- context.Send(...) inside handler B
+```
+
+:::tip
+Without `AddTelemetry()` the root `Request` / `Send` / `Publish` spans are still emitted to anyone listening to `shiny.mediator`; the middleware
+adds the names, tags, error status, per-handler spans and metrics.
+:::
+
+## Opting Out
+
+Telemetry is on for every contract once `AddTelemetry()` is called. To turn it off for a contract, a handler or a namespace, use configuration:
+
+```json
+{
+    "Mediator": {
+        "Telemetry": {
+            "MyApp.Contracts.HealthCheckRequest": {
+                "Enabled": false
+            },
+            "MyApp.Chatty.*": {
+                "Enabled": false
+            }
+        }
+    }
+}
+```
+
+Or put `[NoTelemetry]` on the handler method (the handler class must be `partial`):
+
+```csharp
+public partial class HealthCheckHandler : IRequestHandler<HealthCheckRequest, bool>
+{
+    [NoTelemetry]
+    public Task<bool> Handle(HealthCheckRequest request, IMediatorContext context, CancellationToken cancellationToken)
+        => Task.FromResult(true);
+}
+```
+
+A matching configuration section wins over the attribute, so `"Enabled": true` turns telemetry back on for a handler marked `[NoTelemetry]`.
+Configuration is looked up in the [usual order](/mediator/middleware/#configuration): contract type, handler type, contract namespace, handler namespace, `*`.
