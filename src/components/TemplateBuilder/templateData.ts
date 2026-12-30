@@ -7,29 +7,29 @@ import type { TemplateKind } from './templateFiles';
  */
 export const VERSIONS = {
     // Shiny — family-versioned (all *.Maui / *.Blazor / *.AspNet ship together)
-    shinyMediator: '7.0.0',
+    shinyMediator: '7.1.0',
     shinyShell: '8.0.1',
-    shinyControls: '3.2.0',
+    shinyControls: '3.2.2',
     // Shiny — client packages that share the core release train (the default Shiny version).
     // The client Microsoft.Extensions.AI tool packages (Contacts / Locations / Notification reminders)
     // ship on this same train, so they track this key too.
-    shinyClient: '7.3.2',
-    shinyConfiguration: '7.3.2',
+    shinyClient: '7.5.0',
+    shinyConfiguration: '7.5.0',
     shinyLocalization: '2.1.2',
     shinyStores: '6.0.3',
     shinyReflector: '6.0.3',
     shinyDI: '6.0.3',
     shinySerialization: '6.0.3',
-    shinyContactStore: '7.3.2',
-    shinyCalendar: '7.3.2',
+    shinyContactStore: '7.5.0',
+    shinyCalendar: '7.5.0',
     shinySpeech: '4.1.0',
     shinyAiConversation: '4.1.0',
     shinyMusic: '4.1.0',
     shinyHealth: '3.0.0',
     shinyDocumentDb: '15.3.0',
     shinyHttpServer: '4.0.0',
-    shinyDataSync: '7.3.2',
-    shinyJobs: '7.3.2',
+    shinyDataSync: '7.5.0',
+    shinyJobs: '7.5.0',
     shinyObd: '2.0.0',
     /** Recognition IQ (Face / Voice / Document Intelligence) ships as one train — no stable release yet. */
     shinyRecognition: '1.0.0-beta-0024',
@@ -55,7 +55,7 @@ export const VERSIONS = {
     /** The MicrosoftVersion MSBuild property - Microsoft.Extensions.* / ASP.NET Core, kept on the TFM's major */
     microsoftExtensions: '11.0.1',
     ctMvvm: '8.4.2',
-    sentry: '7.1.0',
+    sentry: '7.1.1',
     liveCharts: '2.2.0',
     skia: '4.159.0',
     skiaExtended: '3.0.0',
