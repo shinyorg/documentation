@@ -189,7 +189,7 @@ await transferManager.Queue(request);
 | Android 14+ | A user-initiated data transfer job moves the bytes with its own progress notification, instead of the shared foreground service. |
 | Everything else | A regular transfer. |
 
-It is built on [Shiny.Jobs user-initiated jobs](/client/jobs/create/#user-initiated-jobs), which `Shiny.Net.Http` references, so the setup is the same: on iOS add `com.shiny.userjob.*` to `BGTaskSchedulerPermittedIdentifiers` (one entry covers jobs and transfers), and on Android there is nothing to do.
+It is built on [Shiny.Jobs user-initiated jobs](/client/jobs/create/#user-initiated-jobs), which `Shiny.Net.Http` references, so the setup is the same: on iOS add `<your bundle id>.userjob.*` (for example `com.mycompany.myapp.userjob.*`) to `BGTaskSchedulerPermittedIdentifiers` (one entry covers jobs and transfers), and on Android there is nothing to do.
 
 - **Queue it from the foreground.** iOS and Android only accept the request from a visible app. Queued from the background, or refused by the OS, the transfer simply runs the regular way - `Queue` doesn't throw for it.
 - The title and subtitle use the same wording as [transfer progress](/client/httptransfers/progress/) (file name, direction, percent, bytes, speed, time left), and a registered `ITransferProgressDelegate` can localize them.

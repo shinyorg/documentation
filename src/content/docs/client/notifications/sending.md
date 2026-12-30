@@ -124,7 +124,7 @@ Without `Badge` on Apple, `BadgeCount` is not applied. `OnReceived` still runs f
 |---|---|
 | Android | `SetTimeoutAfter` - not reported as a dismissal |
 | Windows | The toast's `ExpirationTime` (immediate, scheduled and every repeat occurrence) |
-| Linux | The `expire_timeout` |
+| Linux | The `expire_timeout`, and Shiny closes it itself when the time is up while the app is running - GNOME Shell ignores `expire_timeout` and keeps the notification in its list |
 | iOS / Mac Catalyst / macOS | **Best effort.** Apple has no expiring notification, so Shiny removes it when the app is next active after it expired, plus a timer while the app is running. A notification can stay on screen past its expiry if the app isn't opened |
 
 ## Images

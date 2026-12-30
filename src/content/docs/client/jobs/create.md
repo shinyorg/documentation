@@ -145,6 +145,7 @@ There is nothing to register for the job itself: it is created for each run with
 Things to know:
 
 - **Tell a user stop from an OS stop.** When the token fires, `context.IsStoppedByUser` is `true` if the user stopped the job from the system UI - abandon the work - and `false` if the OS took its time back or the caller cancelled - keep it for later. Android 14+ reports it from the stop reason (`USER`). On iOS 26+ it is set when the continued processing task expires and `ReportProgress` moved `completed` forward within the last 10 seconds: iOS doesn't say who ended it, but while the job keeps reporting progress, that is almost always the user. An expiry without recent progress counts as the system's, so report real, advancing progress. Jobs run in process never see it.
+- **Know what this run got.** `IsUserInitiatedSupported` says what the platform can do. `context.IsSystemSupervised` says what this run actually got: `true` when the OS runs it with its own progress UI (an iOS 26+ `BGContinuedProcessingTask`, an Android 14+ JobScheduler job), and `false` when it runs in process. On iOS 26 that includes the simulator and devices with Background App Refresh turned off, where iOS reports continued processing as unavailable.
 - **Start it from the foreground.** iOS and Android only accept the request from a visible app, so `RunUserInitiated` throws `InvalidOperationException` otherwise. It also throws when the same `Identifier` is already running, or when iOS has no room and `Strategy` is `UserInitiatedSubmitStrategy.Fail` (use `Queue` to let iOS start it later). Anything that goes wrong *inside* the job, cancellation included, comes back as the `JobRunResult`.
 - **`Identifier`** takes letters, digits, `.`, `-` and `_` only. `Title` must not be empty.
 - **Report progress often.** iOS expires a continued processing task that stops reporting. `ReportProgress(completed, total)` clamps `completed` to `0..total`, and a `total` of 0 shows indeterminate progress. Android notification updates are rate limited for you.
@@ -152,17 +153,23 @@ Things to know:
 
 ### iOS setup
 
-Add `com.shiny.userjob.*` to `BGTaskSchedulerPermittedIdentifiers`. Every request is submitted as `com.shiny.userjob.<Identifier>`, and one launch handler serves them all - [user-initiated HTTP transfers](/client/httptransfers/transfers/#user-initiated-transfers) included. No background mode is needed.
+Add `<your bundle id>.userjob.*` to `BGTaskSchedulerPermittedIdentifiers`. iOS only accepts continued processing identifiers that start with the app's bundle ID, so for an app whose bundle ID is `com.mycompany.myapp` the entry is `com.mycompany.myapp.userjob.*`. Every request is submitted as `<bundle id>.userjob.<Identifier>`, and the one entry covers every request - [user-initiated HTTP transfers](/client/httptransfers/transfers/#user-initiated-transfers) included. No background mode is needed.
 
 ```xml
 <key>BGTaskSchedulerPermittedIdentifiers</key>
 <array>
     <!-- the four com.shiny.job* entries, if you also schedule jobs -->
-    <string>com.shiny.userjob.*</string>
+    <string>com.mycompany.myapp.userjob.*</string>
 </array>
 ```
 
 Without it, iOS 26 runs the job in process inside `BeginBackgroundTask` and `IsUserInitiatedSupported` is `false`.
+
+:::caution[Upgrading from 7.4.0]
+7.4.0 documented `com.shiny.userjob.*`, which iOS refuses, so user-initiated jobs never ran as continued processing tasks. If you use user-initiated jobs or transfers, replace it with your bundle ID entry - when one runs in process because of the Info.plist, Shiny logs a warning naming the entry to add. Apps that don't use them need no change.
+:::
+
+On the iOS simulator, and on a device with Background App Refresh turned off, iOS reports continued processing as unavailable. The job then runs in process inside `BeginBackgroundTask`, as on older iOS.
 
 ### Android setup
 
