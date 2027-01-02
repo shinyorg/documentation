@@ -12,6 +12,14 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2027-01-01",
+    title: "One package per drawn backend",
+    tag: "beta",
+    href: "/mauiplatforms/migrating-drawn-packages/",
+    icon: "puzzle",
+    description: "<code>Platform.Maui.Skia</code> 0.5, <code>Platform.Maui.Impeller</code> 0.4 and <code>Platform.Maui.Graphics</code> 0.3 are each one multitargeted package: one app project with a target framework per host (Android, iOS, macOS, Windows, the browser, and plain <code>net11.0</code> for Linux), and NuGet picks the host. Essentials for macOS, Windows and Linux are shared by every drawn backend in <code>Platform.Maui.Drawn.Essentials</code> and <code>Platform.Maui.Drawn.Linux.Essentials</code> (<code>UseDrawnEssentials()</code>). Skia adds an Apple TV host as a preview. The per-host packages are deprecated.",
+  },
+  {
     date: "2026-12-22",
     title: "Universal Hubs 4",
     href: "/universalhubs/release-notes/",
