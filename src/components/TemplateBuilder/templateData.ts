@@ -25,7 +25,7 @@ export const VERSIONS = {
     shinySpeech: '4.1.0',
     shinyAiConversation: '4.1.0',
     shinyMusic: '4.1.0',
-    shinyHealth: '3.0.0',
+    shinyHealth: '4.0.0',
     shinyDocumentDb: '15.3.0',
     shinyHttpServer: '4.0.0',
     shinyDataSync: '7.5.0',
@@ -374,6 +374,10 @@ const MAUI_PARAMS: TemplateParam[] = [
     { id: 'health', label: 'Health Data', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinyHealth,
         description: 'Cross-platform health data access (HealthKit/Health Connect) https://shinylib.net/health/',
+        visibleWhen: noDesktop },
+    { id: 'healthbackground', label: 'Health Background Delivery', type: 'bool', defaultValue: false, category: 'services',
+        version: VERSIONS.shinyHealth,
+        description: 'A delegate told when health data changes, also while the app is in the background or closed (includes Health Data) https://shinylib.net/health/background/',
         visibleWhen: noDesktop },
     { id: 'contactstore', label: 'Contact Store', type: 'bool', defaultValue: false, category: 'services',
         version: VERSIONS.shinyContactStore,
@@ -747,7 +751,7 @@ function computeMauiSymbols(state: TemplateState): Record<string, boolean | stri
     s.usedocumentdb = !!(s.documentdb || s.aidocumentdb || s.documentdbsqlcipher);
     // AI tool packages are added on top of their base module - the base is selected
     // independently (no auto-enable), so Health AI Tools requires Health Data, etc.
-    s.usehealth = !!s.health;
+    s.usehealth = !!(s.health || s.healthbackground);
     s.usemsextai = !!(s.msextai || s.aimediator || s.aishinyshell || s.aidocumentdb || s.aihealth || s.aiconversation || s.aicontacts || s.aicalendar || s.ainotifications || s.ailocations || s.aimusic || s.aiappfunctions);
     return s;
 }

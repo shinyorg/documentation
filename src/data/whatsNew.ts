@@ -12,6 +12,29 @@ export interface WhatsNewItem {
 
 export const whatsNew: WhatsNewItem[] = [
   {
+    date: "2027-01-02",
+    title: "Shiny.Health 4: background changes",
+    href: "/health/background/",
+    icon: "heart",
+    description: "An optional <code>IHealthDelegate</code> is told when health data changes, also while your app is in the background or closed. Register it with <code>AddHealthIntegration&lt;TDelegate&gt;()</code> and pick the data types at runtime with <code>IHealthBackgroundDelivery.Start(...)</code>; the choice survives restarts. HealthKit background delivery launches the app on iOS, and a Shiny.Jobs job checks Health Connect's change tokens on Android. Thanks to Giorgos Sgouridis.",
+  },
+  {
+    date: "2027-01-01",
+    title: ".NET MAUI on LG webOS TVs",
+    tag: "preview",
+    href: "/mauiplatforms/webos/",
+    icon: "laptop",
+    description: "<code>Platform.Maui.Web.WebOS</code> turns a MAUI Web app into an LG webOS TV app: <code>dotnet publish</code> writes the <code>appinfo.json</code> and icons and packs the <code>.ipk</code> (and can install and start it on a TV in developer mode), the arrows, OK and Back drive focus, and the colour and media keys reach your code. It changes the WebAssembly build so the app starts on webOS 6 (2021 TVs) and later. In 0.9.8-beta.",
+  },
+  {
+    date: "2027-01-01",
+    title: "Skia and Impeller on Apple TV",
+    tag: "preview",
+    href: "/mauiplatforms/skia/#9-apple-tv-preview-platformstvos",
+    icon: "apple",
+    description: "The drawn backends reach tvOS. <code>Platform.Maui.Skia</code> 0.5 has a <code>net11.0-tvos</code> target in the same package: the iOS host built for Apple TV, drawing the whole app with Skia on Metal, with the Siri Remote moving focus between views and <code>Platform.Maui.Essentials.TvOS</code> for Essentials. <code>Platform.Maui.Impeller</code> gets the same host on Impeller's Metal renderer, on natives built for tvOS.",
+  },
+  {
     date: "2027-01-01",
     title: "One package per drawn backend",
     tag: "beta",

@@ -1,0 +1,250 @@
+---
+title: LG webOS TV
+description: Run a .NET MAUI app on LG webOS TVs with Platform.Maui.Web.WebOS - the DOM backend packaged as a webOS app, driven by the TV remote, on webOS 6 (2021 TVs) and later
+---
+import PlatformSupport from '/src/components/PlatformSupport.astro';
+
+`Platform.Maui.Web.WebOS` turns a [MAUI Web](/mauiplatforms/web/) app into an LG webOS TV app:
+
+- **The remote.** The arrows move focus to the nearest control in that direction, OK presses it and Back goes back.
+  The colour and media keys reach your .NET code. The Magic Remote's pointer works as a mouse.
+- **The package.** `dotnet publish` writes the app's `appinfo.json`, adds the launcher icons and packs the `.ipk` with
+  LG's webOS CLI. It can also install the app on a TV and start it there.
+- **TV web engines.** .NET's standard WebAssembly build doesn't start in any webOS TV's web engine. The package changes
+  the build so the app runs on **webOS 6 (2021 TVs) and later** ([which TVs](#which-tvs)).
+
+It's for the DOM backend (`Platform.Maui.Web`). The drawn backends' web heads don't use it. Available from 0.9.8-beta,
+versioned with the other `Platform.Maui.Web*` packages.
+
+<PlatformSupport frameworks={["maui"]} os={["web"]} />
+
+## Requirements
+
+- The [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0), with the `wasm-tools` workload
+  (`dotnet workload install wasm-tools`). A Release build relinks the .NET runtime for the TV's web engine.
+- [Node.js](https://nodejs.org) and LG's webOS CLI: `npm install -g @webos-tools/cli`. It packs, installs, launches
+  and inspects the app (`ares-package`, `ares-install`, `ares-launch`, `ares-inspect`).
+- To run on a TV: an LG webOS TV with the Developer Mode app ([below](#on-a-tv)).
+
+## Setup
+
+### 1. Project file
+
+```xml title="MyTvApp.csproj"
+<Project Sdk="Platform.Maui.Web.Sdk/0.9.8-beta">
+  <PropertyGroup>
+    <TargetFrameworks>net11.0-browser</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <ApplicationId>com.example.tvapp</ApplicationId>     <!-- the webOS app id -->
+    <ApplicationTitle>My TV App</ApplicationTitle>         <!-- the name on the TV's launcher -->
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <WebOSVendor>Example</WebOSVendor>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
+    <PackageReference Include="Platform.Maui.Web.WebOS" Version="0.9.8-beta" />
+    <PackageReference Include="Platform.Maui.Web.Essentials" Version="0.9.8-beta" />
+  </ItemGroup>
+</Project>
+```
+
+`Platform.Maui.Web.Sdk` builds the `net11.0-browser` target as a WebAssembly app and references `Platform.Maui.Web`
+at its own version. `TargetFrameworks` must be the plural. See [the web page](/mauiplatforms/web/) for the SDK and a
+MAUI single project that also targets phones.
+
+### 2. The app
+
+Nothing in the app is webOS-specific. It starts like any MAUI Web app:
+
+```csharp title="Program.cs"
+using Microsoft.Maui.Essentials.Web;
+using Microsoft.Maui.Platform.Web;
+using Microsoft.Maui.Platform.Web.Hosting;
+
+namespace MyTvApp;
+
+public class TvApp : WebMauiApplication
+{
+    protected override MauiApp CreateMauiApp()
+    {
+        var builder = MauiApp.CreateBuilder();
+        builder
+            .UseMauiAppWeb(_ => new App())
+            .UseWebEssentials();
+        return builder.Build();
+    }
+}
+
+public static class Program
+{
+    public static Task Main() => new TvApp().RunAsync();
+}
+```
+
+### 3. Build the package
+
+```bash
+dotnet publish -f net11.0-browser -c Release
+# -> bin/Release/net11.0-browser/publish/webos/com.example.tvapp_1.0.0_all.ipk
+```
+
+`dotnet run -f net11.0-browser` still opens the app in your desktop browser, where the arrow keys and Enter stand in
+for the remote and the browser's Back button for Back. That's the fastest loop for layout and focus work.
+
+## On a TV
+
+1. Create a free account at [webostv.developer.lge.com](https://webostv.developer.lge.com).
+2. On the TV, install **Developer Mode** from the LG Content Store and sign in with that account. Turn **Dev Mode
+   Status** on (the TV restarts), then turn **Key Server** on. The app shows the TV's IP address and a passphrase.
+3. On your computer, add the TV and fetch its key:
+
+   ```bash
+   ares-setup-device --add tv --info "{'host': '192.168.1.50', 'port': '9922', 'username': 'prisoner'}"
+   ares-novacom --device tv --getkey      # asks for the passphrase
+   ```
+
+4. Publish straight to it:
+
+   ```bash
+   dotnet publish -f net11.0-browser -c Release -p:WebOSDevice=tv
+   ```
+
+   This installs the `.ipk` (`ares-install`) and starts the app (`ares-launch`).
+
+5. Open DevTools on the running app, for the console, the DOM, the network and the performance panel:
+
+   ```bash
+   ares-inspect --device tv --app com.example.tvapp --open
+   ```
+
+:::note
+A Developer Mode session lasts 50 hours. The Developer Mode app's **Extend** button resets it.
+:::
+
+## The remote
+
+| Key | What it does |
+|---|---|
+| Arrows | The focused control gets the key first: a slider takes left and right, a text field its caret, a picker up and down. Otherwise focus moves to the nearest focusable control in that direction, preferring controls in line with the focused one. Reversing a move goes back to where focus came from (Down then Up returns to the same card). Inside an open alert or action sheet, focus stays in it. With nothing focused, the first arrow focuses the first control on screen. |
+| OK | Presses the focused control. It also toggles check boxes, switches and radio buttons. |
+| Back | Closes the top alert, action sheet or prompt (as Cancel), else a menu or popup. Otherwise it goes back in the app, one step per press: a pushed page, a modal, an open flyout. From the first page it leaves the app for the TV's home screen. |
+| Red, Green, Yellow, Blue, Play, Pause, Stop, Rewind, Fast forward, Channel up/down, Info | `WebOSRemote.KeyPressed` |
+| Magic Remote pointer | A mouse: hover, click, scroll. |
+
+```csharp
+using Microsoft.Maui.Platform.Web.WebOS;
+
+WebOSRemote.KeyPressed += (_, e) =>
+{
+    if (e.Key == WebOSKey.Red)
+    {
+        e.Handled = true;
+        // ...
+    }
+};
+
+if (WebOSRemote.IsWebOS) { /* running on a TV */ }
+await WebOSRemote.ExitAsync();                          // back to the TV's home screen
+await WebOSRemote.SetFocusRingAsync(Colors.White, 4);   // the focus ring's colour and width
+```
+
+### Focus
+
+- **The focus ring.** The focused control gets a 4px blue ring. On a TV all focus comes from the remote, so the ring
+  shows on `:focus`, including focus set with `Focus()` when a page opens. `SetFocusRingAsync(null)` turns it off, for
+  an app that shows focus itself with VisualStateManager's `Focused` state. An app's own `:focus` CSS rule also wins.
+- **What the remote can reach** is what the browser can focus: buttons, entries, pickers, switches, sliders, check
+  boxes and the Shell's tabs. A view with only a `TapGestureRecognizer` and the items of a `CollectionView` aren't
+  focusable yet, so use Buttons (or ImageButtons) for things to press. The Magic Remote's pointer can still tap them.
+- **Focus when a page opens.** Call `Focus()` in `OnAppearing`. While the page transition runs, which is slower on a
+  TV, the call can fail, so try again until `IsFocused` is true.
+
+Alerts, action sheets and prompts are zoomed for a TV (`--maui-webos-dialog-zoom`, default 1.75). `DeviceInfo.Idiom` is
+`TV` and `DeviceInfo.Name` is `webOS`.
+
+## Fast on a TV
+
+A TV's processor and GPU are far slower than a phone's. These numbers come from an LG C1 (webOS 6, 4 cores, 2 GB).
+
+- **Pictures:** use JPEGs at the size they're shown, not SVG with blur filters. With SVG art, moving to a new row of
+  cards took up to 700 ms while the GPU redrew it. With JPEGs it takes 50 ms.
+- **Focus effects:** avoid `ScaleToAsync`, `FadeToAsync` and `Shadow` on focus. An animation runs through .NET every
+  frame, and a blurred shadow is redrawn every frame. Set `Scale` (or a colour) directly, or use a `Focused` visual
+  state.
+- **Build less up front:** .NET creates views slowly on a TV, about half a second per row of cards. Build what's on
+  the first screen, and add the rest a moment after the page appears.
+- **`<InvariantGlobalization>true</InvariantGlobalization>`:** a TV compiles the .NET runtime at every start, and
+  doesn't cache it for an app's own files. Leaving out ICU (culture data) halves the runtime: the sample starts in
+  9.6 s rather than 12.2 s. Dates and numbers then format the invariant way.
+- **Not AOT:** `RunAOTCompilation` opens pages about twice as fast, but makes the runtime 15 MB, and the TV then takes
+  32 s to start.
+
+### The splash screen
+
+The app's `MauiSplashScreen` shows straight away, with a loading bar below it that fills as the runtime loads. The bar
+steps rather than animating: on the C1, any animation running while .NET started made the app start 2 to 3 s later.
+`WebOSSplashProgress=false` leaves the bar out, and `WebOSSplashProgressColor` sets its colour. The splash waits for
+the app's `MauiFont` files (at most 3 s), so the first screen doesn't redraw in the right font a moment later.
+
+## Which TVs
+
+| webOS | TVs | Web engine | Build |
+|---|---|---|---|
+| 25, 24, 23 | 2025, 2024, 2023 | Chromium 120, 108, 94 | With WebAssembly SIMD (`WebOSMinimumVersion` `23`) |
+| 22 | 2022 | Chromium 87 | Without SIMD: the default |
+| 6 | 2021 (C1, G1, ...) | Chromium 79 | `WebOSMinimumVersion` `6` |
+| 5 and older | 2020 and before | Chromium 68 and older | Not supported (`WEBOS007`) |
+
+`WebOSMinimumVersion` is the oldest webOS the app runs on. A Release build or publish changes the WebAssembly build:
+
+- **No WebAssembly exception handling.** .NET's runtime uses exception handling with exnref (Chromium 137), which no
+  webOS engine has, so the runtime is relinked with JavaScript exceptions.
+- **No WebAssembly SIMD below webOS 23** (it arrived in Chromium 91). Set `WebOSMinimumVersion` to `23` if no 2022
+  TV needs the app: it runs somewhat faster.
+- **webOS 6.** Chromium 79 also has no WebAssembly BigInt integration, so the runtime is linked without it. The
+  `.ipk`'s JavaScript and CSS are rewritten for Chromium 79 with esbuild, which the build runs through `npx`
+  (`WebOSEsbuild` changes the command). Some styling is plainer there: no `color-mix()` tints, no `accent-color`, no
+  flex `gap`.
+- **A module loader.** A webOS app loads from `file://`, and TV engines won't run module scripts from there. The
+  `.ipk`'s `index.html` starts the app through a loader (`maui-webos-boot.js`) instead. A custom `index.html` must
+  start the app with a `<script type="module" src="...">` (`WEBOS006` otherwise), and a custom `main.js` must not use
+  top-level `await`.
+
+A Debug `dotnet build` or `dotnet run` keeps the standard runtime, for the desktop browser. `WebOSLegacyBuild=true`
+uses the TV build there too, to try it in a desktop browser. A webOS app needs the Mono WebAssembly runtime (the
+default); the CoreCLR one stops the build with `WEBOS002`.
+
+## Properties
+
+| Property | Default | |
+|---|---|---|
+| `WebOSMinimumVersion` | `22` | The oldest webOS the app runs on: `6`, `22`, or `23` and later for SIMD |
+| `WebOSAppId` | `ApplicationId` | Lower case letters, digits, `.`, `-` and `+` |
+| `WebOSAppVersion` | `ApplicationDisplayVersion` | Padded to `x.y.z` |
+| `WebOSTitle` | `ApplicationTitle` | The name on the launcher |
+| `WebOSVendor` | `Company`, else `Authors`, else the title | |
+| `WebOSIcon`, `WebOSLargeIcon` | the package's | 80×80 and 130×130 PNGs for the launcher |
+| `WebOSBackgroundColor` | | `#RRGGBB`: the launcher tile and splash background |
+| `WebOSSplashProgress` | `true` | `false` shows the splash without a loading bar |
+| `WebOSSplashProgressColor` | grey | The loading bar's CSS colour |
+| `WebOSDevice` | | An `ares-setup-device` name: install and start the app there after publishing |
+| `WebOSPackage` | `true` | `false` publishes without the `.ipk` |
+| `WebOSAresPath` | `PATH` | Where the webOS CLI is |
+| `WebOSEsbuild` | `npx -y esbuild@0.25.9` | For webOS 6: the command that runs esbuild |
+| `WebOSLegacyBuild` | `false` | `true` uses the TV build in Debug as well |
+
+The `.ipk` holds the published site without its precompressed `.br`/`.gz` copies, plus `appinfo.json` and the icons.
+The unpacked app folder is left in `obj/Release/net11.0-browser/webos/app`, which you can open from `file://` in a
+desktop Chromium to check it.
+
+## Sample
+
+[`samples/SampleWebOS`](https://github.com/shinyorg/mauiplatforms/tree/main/samples/SampleWebOS) is *MAUI TV*, a
+streaming-style app written with plain MAUI controls: a featured title and rows of titles that scroll sideways as
+focus moves, a title page, a player driven by the media keys, search and settings, with the colour keys as shortcuts.
+It targets webOS 6 and runs on an LG C1. The full guide, including how the package is tested against old Chromium
+builds, is [docs/web/webos.md](https://github.com/shinyorg/mauiplatforms/blob/main/docs/web/webos.md).
