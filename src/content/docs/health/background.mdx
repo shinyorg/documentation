@@ -1,0 +1,66 @@
+---
+title: Background Changes
+---
+
+`Observe` only reports changes while your app runs. For anything else, such as keeping a Home Screen widget current, register a delegate to be told when health data changes, also while your app is in the background or closed. The delegate is optional: without it, nothing changes. Nothing is delivered until the app chooses the data types at runtime, usually right after access was granted. The choice is saved, so it survives app restarts until you stop it.
+
+## Setup
+
+```csharp
+builder.Services.AddHealthIntegration<MyHealthDelegate>();
+
+public class MyHealthDelegate(IHealthService health) : IHealthDelegate
+{
+    public async Task OnChanged(DataType dataType)
+    {
+        // query the data you need, this only tells you what changed
+        var end = DateTimeOffset.Now;
+        var readings = await health.GetBloodPressure(end.AddDays(-1), end, Interval.Hours);
+    }
+}
+
+// at runtime, inject IHealthBackgroundDelivery
+await health.RequestPermissions(DataType.BloodPressure, DataType.HeartRate);
+var started = await backgroundDelivery.Start(DataType.BloodPressure, DataType.HeartRate);
+
+await backgroundDelivery.Stop(DataType.HeartRate);  // or Stop() to stop all
+IReadOnlyList<DataType> watched = backgroundDelivery.DataTypes;
+```
+
+`Start` returns `false` when a type can't be delivered: it is not supported on the device, the iOS entitlement is missing, or background reads are unavailable or denied on Android. Calling it again for a type already started is safe. `OnChanged` only says what changed: query the data yourself, and expect calls where nothing new turns up.
+
+## iOS
+
+iOS uses HealthKit background delivery (`HKObserverQuery`), which launches your app when a watched type changes:
+- Needs the `com.apple.developer.healthkit.background-delivery` entitlement
+- `OnChanged` runs once per type at every launch, and can run more than once per change (a blood pressure reading is two samples)
+- iOS decides when to launch the app, and caps some types no matter what: steps are delivered at most hourly
+- A deletion in the background may only be reported with the next added sample or launch
+- iOS does not launch the app after the user force quits it, and health data can't be read while the device is locked
+- Background delivery does not work on the simulator, there `OnChanged` only runs while the app does
+
+## Android
+
+Android has no change notifications, so a [Shiny.Jobs](https://shinylib.net/client/jobs/) background job checks Health Connect's change tokens:
+- Declare `android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND` in your manifest. `Start` asks for it, and returns `false` when the installed Health Connect doesn't support background reads
+- The job runs about every 15 minutes, as Android allows, so a change is reported late. It also reports records that were changed or deleted
+- `OnChanged` runs once per type that changed since the last run. A type whose change token expired (after 30 days) is reported as changed
+
+```xml
+<!-- AndroidManifest.xml -->
+<uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+```
+
+```xml
+<!-- iOS Entitlements.plist -->
+<key>com.apple.developer.healthkit.background-delivery</key>
+<true />
+```
+
+## Observe or background changes?
+
+| | `Observe` | `IHealthDelegate` |
+| --- | --- | --- |
+| Runs | While your code enumerates it | Also in the background or after the app was closed |
+| Delivers | The new samples | Only the type that changed |
+| Latency | Immediate on iOS, the polling interval on Android | Up to hourly for some types on iOS, about 15 minutes on Android |

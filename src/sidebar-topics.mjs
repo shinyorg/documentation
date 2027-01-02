@@ -565,6 +565,7 @@ export const sidebarTopics = [
           { label: 'Reading Data', link: 'health/reading', dateCreated: '2026-04-23', dateUpdated: '2026-04-23' },
           { label: 'Writing Data', link: 'health/writing', dateCreated: '2026-04-23', dateUpdated: '2026-04-23' },
           { label: 'Observing Data', link: 'health/observing', dateCreated: '2026-04-27', dateUpdated: '2026-04-27' },
+          { label: 'Background Changes', link: 'health/background', showNew: true, dateCreated: '2027-01-02', dateUpdated: '2027-01-02' },
           { label: 'AI Tools', link: 'health/ai-tools', dateCreated: '2026-06-15', dateUpdated: '2026-06-15' },
           { label: 'Platform Notes', link: 'health/platform-notes', dateCreated: '2026-04-23', dateUpdated: '2026-04-23' },
           { label: 'Release Notes', link: 'health/release-notes', dateCreated: '2026-04-22', dateUpdated: '2026-04-22' }
