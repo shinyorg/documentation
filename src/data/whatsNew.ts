@@ -16,7 +16,7 @@ export const whatsNew: WhatsNewItem[] = [
     title: "Shiny.Health 4: background changes",
     href: "/health/background/",
     icon: "heart",
-    description: "An optional <code>IHealthDelegate</code> is told when health data changes, also while your app is in the background or closed. Register it with <code>AddHealthIntegration&lt;TDelegate&gt;()</code> and pick the data types at runtime with <code>IHealthBackgroundDelivery.Start(...)</code>; the choice survives restarts. HealthKit background delivery launches the app on iOS, and a Shiny.Jobs job checks Health Connect's change tokens on Android. Thanks to Giorgos Sgouridis.",
+    description: "An optional <code>IHealthDelegate</code> is told when health data changes, also while your app is in the background or closed. Register it with <code>AddHealthIntegration&lt;TDelegate&gt;()</code> and pick the data types at runtime with <code>IHealthBackgroundDelivery.Start(...)</code>; the choice survives restarts. HealthKit background delivery launches the app on iOS, and a Shiny.Jobs job checks Health Connect's change tokens on Android.",
   },
   {
     date: "2027-01-01",
