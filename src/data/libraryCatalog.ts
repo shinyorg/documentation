@@ -505,10 +505,10 @@ export const categories: CategoryCopy[] = [
             {
                 label: 'Health',
                 tagline: 'Apple HealthKit and Android Health Connect behind one API',
-                summary: 'Unified access to HealthKit and Health Connect — read, write and observe twelve metrics including steps, heart rate, blood pressure and sleep.',
+                summary: 'Unified access to HealthKit and Health Connect — read, write and observe 30+ metrics including steps, heart rate, blood pressure and sleep, and be told of changes while the app is closed.',
                 highlights: [
-                    '12 metrics including steps, heart rate, blood pressure and sleep',
-                    'Read, write and observe data',
+                    '30+ metrics including steps, heart rate, blood pressure and sleep',
+                    'Read, write and observe data, also in the background',
                     'AI tools with opt-in, read-only-by-default capabilities',
                 ],
                 packages: ['Shiny.Health', 'Shiny.Health.Extensions.AI'],
@@ -888,6 +888,19 @@ export const categories: CategoryCopy[] = [
                 packages: ['Platform.Maui.TvOS', 'Platform.Maui.Essentials.TvOS'],
                 frameworks: ['maui'],
                 os: ['tvos'],
+            },
+            {
+                label: 'LG webOS TV',
+                tagline: 'Run your MAUI Web app on LG TVs, driven by the remote',
+                summary: 'Packages a MAUI Web app as an LG webOS TV app: publishing builds the .ipk and can install it on a TV, the remote moves focus between views, and it runs on webOS 6 (2021 TVs) and later.',
+                highlights: [
+                    'dotnet publish builds the .ipk',
+                    'Arrows, OK, Back, colour and media keys',
+                    'webOS 6 (2021 TVs) and later',
+                ],
+                packages: ['Platform.Maui.Web.WebOS'],
+                frameworks: ['maui'],
+                os: ['web'],
             },
             {
                 label: 'Skia',

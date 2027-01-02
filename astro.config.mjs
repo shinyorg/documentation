@@ -49,6 +49,27 @@ const announcementConfig = {
   rotateMs: 6000,
   items: [
     {
+      id: 'maui-webos',
+      title: '.NET MAUI on LG TVs',
+      description: 'Platform.Maui.Web.WebOS turns a MAUI Web app into an LG webOS TV app: dotnet publish builds the .ipk, the remote moves focus, and it runs on webOS 6 (2021 TVs) and later',
+      href: '/mauiplatforms/webos/',
+      cta: 'Get started',
+    },
+    {
+      id: 'health-40',
+      title: 'Shiny.Health 4',
+      description: 'An [IHealthDelegate](/health/background/) told when health data changes, also while your app is closed - HealthKit background delivery on iOS, a Health Connect background job on Android',
+      href: '/health/background/',
+      cta: 'Background changes',
+    },
+    {
+      id: 'maui-drawn-tvos',
+      title: 'Skia and Impeller on Apple TV',
+      description: 'The drawn backends reach tvOS: [Skia](/mauiplatforms/skia/#9-apple-tv-preview-platformstvos) draws your MAUI app on Apple TV with Metal, navigated with the Siri Remote (preview), and Impeller is joining it',
+      href: '/mauiplatforms/skia/#9-apple-tv-preview-platformstvos',
+      cta: 'Get started',
+    },
+    {
       id: 'hubs-40',
       title: 'Universal Hubs 4',
       description: 'A [mesh](/universalhubs/mesh/) that hops device to device, [multiplayer games](/universalhubs/games/), [pairing and sign-in](/universalhubs/security/), [files and live media as hub arguments](/universalhubs/files/), MessagePack and latest-only delivery - over Bluetooth, Wi-Fi, Multipeer and Nearby',

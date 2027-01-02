@@ -565,9 +565,10 @@ export const sidebarTopics = [
           { label: 'Reading Data', link: 'health/reading', dateCreated: '2026-04-23', dateUpdated: '2026-04-23' },
           { label: 'Writing Data', link: 'health/writing', dateCreated: '2026-04-23', dateUpdated: '2026-04-23' },
           { label: 'Observing Data', link: 'health/observing', dateCreated: '2026-04-27', dateUpdated: '2026-04-27' },
+          { label: 'Background Changes', link: 'health/background', homenavNote: 'A delegate told of health changes while the app is closed', dateCreated: '2027-01-02', dateUpdated: '2027-01-02' },
           { label: 'AI Tools', link: 'health/ai-tools', dateCreated: '2026-06-15', dateUpdated: '2026-06-15' },
           { label: 'Platform Notes', link: 'health/platform-notes', dateCreated: '2026-04-23', dateUpdated: '2026-04-23' },
-          { label: 'Release Notes', link: 'health/release-notes', dateCreated: '2026-04-22', dateUpdated: '2026-04-22' }
+          { label: 'Release Notes', link: 'health/release-notes', dateCreated: '2026-04-22', dateUpdated: '2027-01-02' }
         ]
       },
       {
@@ -957,6 +958,7 @@ export const sidebarTopics = [
       { label: 'Overview', link: 'mauiplatforms/', homenavNote: 'Every backend side by side and how they work', dateCreated: '2026-11-30', dateUpdated: '2026-12-15' },
       { label: 'Web (WebAssembly)', jumpTo: true, link: 'mauiplatforms/web', dateCreated: '2026-11-30', dateUpdated: '2026-12-15' },
       { label: 'Apple TV (tvOS)', jumpTo: true, link: 'mauiplatforms/tvos', dateCreated: '2026-11-30', dateUpdated: '2026-12-15' },
+      { label: 'LG webOS TV', jumpTo: true, link: 'mauiplatforms/webos', homenavNote: 'MAUI Web apps on LG TVs, driven by the remote', dateCreated: '2027-01-02', dateUpdated: '2027-01-02' },
       { label: 'Skia', jumpTo: true, link: 'mauiplatforms/skia', dateCreated: '2026-12-07', dateUpdated: '2027-01-01' },
       { label: 'Impeller', jumpTo: true, link: 'mauiplatforms/impeller', dateCreated: '2026-12-09', dateUpdated: '2027-01-01' },
       { label: 'Microsoft.Maui.Graphics', jumpTo: true, link: 'mauiplatforms/graphics', dateCreated: '2026-12-09', dateUpdated: '2027-01-01' },
